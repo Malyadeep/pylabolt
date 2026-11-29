@@ -12,6 +12,7 @@ class HaloBuffer:
         state,
         field_dict,
         aliases,
+        owner,
         dtype
     ):
         """
@@ -21,6 +22,7 @@ class HaloBuffer:
         """
         self.field_dict = field_dict
         self.aliases = aliases
+        self.owner = owner
         self.layout = {}
         self.components = 0
         self.offset = 0
@@ -29,19 +31,19 @@ class HaloBuffer:
             self.register_field(key)
             self.offset += self.field_dict[key]
         self.send_buff_left_right = np.zeros(
-            (state.domain.shape[1], self.components),
+            (state.proc_domain.shape[1], self.components),
             dtype=dtype
         )
         self.recv_buff_left_right = np.zeros(
-            (state.domain.shape[1], self.components),
+            (state.proc_domain.shape[1], self.components),
             dtype=dtype
         )
         self.send_buff_top_bottom = np.zeros(
-            (state.domain.shape[0], self.components),
+            (state.proc_domain.shape[0], self.components),
             dtype=dtype
         )
         self.recv_buff_top_bottom = np.zeros(
-            (state.domain.shape[0], self.components),
+            (state.proc_domain.shape[0], self.components),
             dtype=dtype
         )
 
@@ -64,6 +66,7 @@ class HaloBuffer:
 class MPIOperator:
     def __init__(
         self,
+        solver_config,
         comm,
         state
     ):
@@ -83,10 +86,14 @@ class MPIOperator:
             "solid_boundary": "solid_boundary",
             "fluid_boundary": "fluid_boundary"
         }
+        bool_field_owner = {
+            "solid": "geometry_state"
+        }
         self.bool_buffer = HaloBuffer(
             state,
             bool_field_dict,
             bool_field_aliases,
+            bool_field_owner,
             np.bool_
         )
 
@@ -96,45 +103,68 @@ class MPIOperator:
         int_field_aliases = {
             "solid_id": "solid_id"
         }
+        int_field_owner = {
+            "solid": "geometry_state"
+        }
         self.int_buffer = HaloBuffer(
             state,
             int_field_dict,
             int_field_aliases,
+            int_field_owner,
             int
         )
 
         float_field_dict = {}
         float_field_aliases = {}
-        if state.fluid is True:
-            float_field_dict.update({
-                "pop_fluid": state.lattice.no_of_directions,
-                "velocity": 2,
-                "pressure": 1,
-                "density": 1
-            })
-            float_field_aliases.update({
-                "pop_fluid": "pop_fluid",
-                "pop_fluid_new": "pop_fluid",
-                "velocity": "velocity",
-                "pressure": "pressure",
-                "density": "density"
-            })
-        if state.phase is True:
-            float_field_dict.update({
-                "pop_phase": state.lattice.no_of_directions,
-                "phase_field": 1,
-                "grad_phase_field": 2
-            })
-            float_field_aliases.update({
-                "pop_phase": "pop_phase",
-                "pop_phase_new": "pop_phase",
-                "phase_field": "phase_field",
-                "grad_phase_field": "grad_phase_field"
-            })
+        float_field_owner = {}
+        dim = len(state.proc_domain.shape)
+        for physics_type in solver_config.physics:
+            physics_float_dict = FLOAT_DICT[physics_type]
+            for field_alias in physics_float_dict:
+                field_config = physics_float_dict[field_alias]
+                components = field_config[0]
+                field_names = field_config[1]
+                if components == "dim":
+                    float_field_dict.update({field_alias: dim})
+                elif components == "lattice_directions":
+                    float_field_dict.update({
+                        field_alias: state.lattice.no_of_directions
+                    })
+                elif components == 1:
+                    float_field_dict.update({field_alias: 1})
+                for field_name in field_names:
+                    float_field_aliases.update({
+                        field_name: field_alias
+                    })
+                    float_field_owner.update({field_name: physics_type})
+
+        for field_alias in state.obstacle.fields.fields_list:
+            field = getattr(state.obstacle.fields, field_alias)
+            float_field_dict.update({field_alias: len(field.shape)})
+            float_field_aliases.update({field_alias: field_alias})
+            float_field_owner.update({field_alias: "obstacle"})
+
+        # Example of float_field_dict and float_field_aliases
+        #
+        # float_field_dict.update({
+        #     "pop_fluid": state.lattice.no_of_directions,
+        #     "velocity": 2,
+        #     "pressure": 1,
+        #     "density": 1
+        # })
+        # float_field_aliases.update({
+        #     "pop_fluid": "pop_fluid",
+        #     "pop_fluid_new": "pop_fluid",
+        #     "velocity": "velocity",
+        #     "pressure": "pressure",
+        #     "density": "density"
+        # })
+
         self.float_buffer = HaloBuffer(
             state,
             float_field_dict,
             float_field_aliases,
+            float_field_owner,
             state.control.precision
         )
 
@@ -151,10 +181,10 @@ class MPIOperator:
         Returns:
 
         """
-        i_proc = state.domain.i_proc
-        j_proc = state.domain.j_proc
-        no_of_procs_x = state.domain.no_of_procs_x
-        no_of_procs_y = state.domain.no_of_procs_y
+        i_proc = state.proc_domain.i_proc
+        j_proc = state.proc_domain.j_proc
+        no_of_procs_x = state.proc_domain.no_of_procs_x
+        no_of_procs_y = state.proc_domain.no_of_procs_y
         if i_proc == 0 and not state.boundary.x_periodic:
             self.left_rank = None
         else:
@@ -198,7 +228,7 @@ class MPIOperator:
         if bool_buffers is not None:
             buffer_object = self.bool_buffer
             args = (bool_buffers, buffer_object, state)
-            if state.domain.i_proc % 2 == 0:
+            if state.proc_domain.i_proc % 2 == 0:
                 # ------- Send to left, receive from left ------- #
                 self._exchange_left(*args)
 
@@ -212,7 +242,7 @@ class MPIOperator:
                 self._exchange_left(*args)
 
             self.comm.Barrier()
-            if state.domain.j_proc % 2 == 0:
+            if state.proc_domain.j_proc % 2 == 0:
                 # ------- Send to bottom, receive from bottom ------- #
                 self._exchange_bottom(*args)
 
@@ -228,7 +258,7 @@ class MPIOperator:
         if int_buffers is not None:
             buffer_object = self.int_buffer
             args = (int_buffers, buffer_object, state)
-            if state.domain.i_proc % 2 == 0:
+            if state.proc_domain.i_proc % 2 == 0:
                 # ------- Send to left, receive from left ------- #
                 self._exchange_left(*args)
 
@@ -242,7 +272,7 @@ class MPIOperator:
                 self._exchange_left(*args)
 
             self.comm.Barrier()
-            if state.domain.j_proc % 2 == 0:
+            if state.proc_domain.j_proc % 2 == 0:
                 # ------- Send to bottom, receive from bottom ------- #
                 self._exchange_bottom(*args)
 
@@ -256,6 +286,7 @@ class MPIOperator:
                 self._exchange_bottom(*args)
 
         if float_buffers is not None:
+            # TODO: generalize this to other physics
             if ("pop_fluid" in float_buffers and
                     "pop_fluid_new" in float_buffers):
                 self.comm.Barrier()
@@ -266,7 +297,7 @@ class MPIOperator:
                 )
             buffer_object = self.float_buffer
             args = (float_buffers, buffer_object, state)
-            if state.domain.i_proc % 2 == 0:
+            if state.proc_domain.i_proc % 2 == 0:
                 # ------- Send to left, receive from left ------- #
                 self._exchange_left(*args)
 
@@ -280,7 +311,7 @@ class MPIOperator:
                 self._exchange_left(*args)
 
             self.comm.Barrier()
-            if state.domain.j_proc % 2 == 0:
+            if state.proc_domain.j_proc % 2 == 0:
                 # ------- Send to bottom, receive from bottom ------- #
                 self._exchange_bottom(*args)
 
@@ -296,7 +327,7 @@ class MPIOperator:
     def _exchange_left(
         self,
         buffer_names,
-        buffer_object,
+        buffer_object: HaloBuffer,
         state
     ):
         """
@@ -309,13 +340,16 @@ class MPIOperator:
         if self.left_rank is not None:
             source_x = 1
             dest_x = 0
-            if self.left_rank == state.domain.mpi_rank:
-                dest_x = state.domain.shape[0] - 1
+            if self.left_rank == state.proc_domain.mpi_rank:
+                dest_x = state.proc_domain.shape[0] - 1
             for field_name in buffer_names:
                 buffer_alias = buffer_object.aliases[field_name]
                 layout_start, layout_end = \
                     buffer_object.layout[buffer_alias]
-                field_to_copy = getattr(state.fields, field_name)
+                owner_object = getattr(
+                    state, buffer_object.owner[buffer_alias]
+                )
+                field_to_copy = getattr(owner_object, field_name)
                 send_copy_y = MPI_kernels_cpu.send_copy_y_scalar
                 if (layout_end - layout_start) > 1:
                     send_copy_y = MPI_kernels_cpu.send_copy_y_vector
@@ -324,7 +358,7 @@ class MPIOperator:
                     field_to_copy,
                     layout_start,
                     layout_end,
-                    state.domain.shape,
+                    state.proc_domain.shape,
                     x=source_x
                 )
 
@@ -341,7 +375,10 @@ class MPIOperator:
                 buffer_alias = buffer_object.aliases[field_name]
                 layout_start, layout_end = \
                     buffer_object.layout[buffer_alias]
-                field_to_copy = getattr(state.fields, field_name)
+                owner_object = getattr(
+                    state, buffer_object.owner[buffer_alias]
+                )
+                field_to_copy = getattr(owner_object, field_name)
                 recv_copy_y = MPI_kernels_cpu.recv_copy_y_scalar
                 if (layout_end - layout_start) > 1:
                     recv_copy_y = MPI_kernels_cpu.recv_copy_y_vector
@@ -350,7 +387,7 @@ class MPIOperator:
                     field_to_copy,
                     layout_start,
                     layout_end,
-                    state.domain.shape,
+                    state.proc_domain.shape,
                     x=dest_x
                 )
 
@@ -368,15 +405,18 @@ class MPIOperator:
 
         """
         if self.right_rank is not None:
-            source_x = (state.domain.shape[0] - 2)
-            dest_x = (state.domain.shape[0] - 1)
-            if self.right_rank == state.domain.mpi_rank:
+            source_x = (state.proc_domain.shape[0] - 2)
+            dest_x = (state.proc_domain.shape[0] - 1)
+            if self.right_rank == state.proc_domain.mpi_rank:
                 dest_x = 0
             for field_name in buffer_names:
                 buffer_alias = buffer_object.aliases[field_name]
                 layout_start, layout_end = \
                     buffer_object.layout[buffer_alias]
-                field_to_copy = getattr(state.fields, field_name)
+                owner_object = getattr(
+                    state, buffer_object.owner[buffer_alias]
+                )
+                field_to_copy = getattr(owner_object, field_name)
                 send_copy_y = MPI_kernels_cpu.send_copy_y_scalar
                 if (layout_end - layout_start) > 1:
                     send_copy_y = MPI_kernels_cpu.send_copy_y_vector
@@ -385,7 +425,7 @@ class MPIOperator:
                     field_to_copy,
                     layout_start,
                     layout_end,
-                    state.domain.shape,
+                    state.proc_domain.shape,
                     x=source_x
                 )
 
@@ -402,7 +442,10 @@ class MPIOperator:
                 buffer_alias = buffer_object.aliases[field_name]
                 layout_start, layout_end = \
                     buffer_object.layout[buffer_alias]
-                field_to_copy = getattr(state.fields, field_name)
+                owner_object = getattr(
+                    state, buffer_object.owner[buffer_alias]
+                )
+                field_to_copy = getattr(owner_object, field_name)
                 recv_copy_y = MPI_kernels_cpu.recv_copy_y_scalar
                 if (layout_end - layout_start) > 1:
                     recv_copy_y = MPI_kernels_cpu.recv_copy_y_vector
@@ -411,7 +454,7 @@ class MPIOperator:
                     field_to_copy,
                     layout_start,
                     layout_end,
-                    state.domain.shape,
+                    state.proc_domain.shape,
                     x=dest_x
                 )
 
@@ -429,15 +472,18 @@ class MPIOperator:
 
         """
         if self.top_rank is not None:
-            source_y = (state.domain.shape[1] - 2)
-            dest_y = (state.domain.shape[1] - 1)
-            if self.top_rank == state.domain.mpi_rank:
+            source_y = (state.proc_domain.shape[1] - 2)
+            dest_y = (state.proc_domain.shape[1] - 1)
+            if self.top_rank == state.proc_domain.mpi_rank:
                 dest_y = 0
             for field_name in buffer_names:
                 buffer_alias = buffer_object.aliases[field_name]
                 layout_start, layout_end = \
                     buffer_object.layout[buffer_alias]
-                field_to_copy = getattr(state.fields, field_name)
+                owner_object = getattr(
+                    state, buffer_object.owner[buffer_alias]
+                )
+                field_to_copy = getattr(owner_object, field_name)
                 send_copy_x = MPI_kernels_cpu.send_copy_x_scalar
                 if (layout_end - layout_start) > 1:
                     send_copy_x = MPI_kernels_cpu.send_copy_x_vector
@@ -446,7 +492,7 @@ class MPIOperator:
                     field_to_copy,
                     layout_start,
                     layout_end,
-                    state.domain.shape,
+                    state.proc_domain.shape,
                     y=source_y
                 )
 
@@ -463,7 +509,10 @@ class MPIOperator:
                 buffer_alias = buffer_object.aliases[field_name]
                 layout_start, layout_end = \
                     buffer_object.layout[buffer_alias]
-                field_to_copy = getattr(state.fields, field_name)
+                owner_object = getattr(
+                    state, buffer_object.owner[buffer_alias]
+                )
+                field_to_copy = getattr(owner_object, field_name)
                 recv_copy_x = MPI_kernels_cpu.recv_copy_x_scalar
                 if (layout_end - layout_start) > 1:
                     recv_copy_x = MPI_kernels_cpu.recv_copy_x_vector
@@ -472,7 +521,7 @@ class MPIOperator:
                     field_to_copy,
                     layout_start,
                     layout_end,
-                    state.domain.shape,
+                    state.proc_domain.shape,
                     y=dest_y
                 )
 
@@ -492,13 +541,16 @@ class MPIOperator:
         if self.bottom_rank is not None:
             source_y = 1
             dest_y = 0
-            if self.bottom_rank == state.domain.mpi_rank:
-                dest_y = state.domain.shape[1] - 1
+            if self.bottom_rank == state.proc_domain.mpi_rank:
+                dest_y = state.proc_domain.shape[1] - 1
             for field_name in buffer_names:
                 buffer_alias = buffer_object.aliases[field_name]
                 layout_start, layout_end = \
                     buffer_object.layout[buffer_alias]
-                field_to_copy = getattr(state.fields, field_name)
+                owner_object = getattr(
+                    state, buffer_object.owner[buffer_alias]
+                )
+                field_to_copy = getattr(owner_object, field_name)
                 send_copy_x = MPI_kernels_cpu.send_copy_x_scalar
                 if (layout_end - layout_start) > 1:
                     send_copy_x = MPI_kernels_cpu.send_copy_x_vector
@@ -507,7 +559,7 @@ class MPIOperator:
                     field_to_copy,
                     layout_start,
                     layout_end,
-                    state.domain.shape,
+                    state.proc_domain.shape,
                     y=source_y
                 )
 
@@ -524,7 +576,10 @@ class MPIOperator:
                 buffer_alias = buffer_object.aliases[field_name]
                 layout_start, layout_end = \
                     buffer_object.layout[buffer_alias]
-                field_to_copy = getattr(state.fields, field_name)
+                owner_object = getattr(
+                    state, buffer_object.owner[buffer_alias]
+                )
+                field_to_copy = getattr(owner_object, field_name)
                 recv_copy_x = MPI_kernels_cpu.recv_copy_x_scalar
                 if (layout_end - layout_start) > 1:
                     recv_copy_x = MPI_kernels_cpu.recv_copy_x_vector
@@ -533,7 +588,7 @@ class MPIOperator:
                     field_to_copy,
                     layout_start,
                     layout_end,
-                    state.domain.shape,
+                    state.proc_domain.shape,
                     y=dest_y
                 )
 
@@ -610,7 +665,10 @@ class MPIOperator:
             buffer_alias = buffer_object.aliases[field_name]
             layout_start, layout_end = \
                 buffer_object.layout[buffer_alias]
-            field_to_copy = getattr(state.fields, field_name + "_device")
+            owner_object = getattr(
+                state, buffer_object.owner[buffer_alias]
+            )
+            field_to_copy = getattr(owner_object, field_name + "_device")
             exchange_y = MPI_kernels_gpu.exchange_y_scalar
             if (layout_end - layout_start) > 1:
                 exchange_y = MPI_kernels_gpu.exchange_y_vector
@@ -620,7 +678,7 @@ class MPIOperator:
                 backend.numba_stream
             ](
                 field_to_copy,
-                state.domain.shape_device
+                state.proc_domain.shape_device
             )
 
     def _exchange_x_gpu(
@@ -643,7 +701,10 @@ class MPIOperator:
             buffer_alias = buffer_object.aliases[field_name]
             layout_start, layout_end = \
                 buffer_object.layout[buffer_alias]
-            field_to_copy = getattr(state.fields, field_name + "_device")
+            owner_object = getattr(
+                state, buffer_object.owner[buffer_alias]
+            )
+            field_to_copy = getattr(owner_object, field_name + "_device")
             exchange_x = MPI_kernels_gpu.exchange_x_scalar
             if (layout_end - layout_start) > 1:
                 exchange_x = MPI_kernels_gpu.exchange_x_vector
@@ -653,7 +714,7 @@ class MPIOperator:
                 backend.numba_stream
             ](
                 field_to_copy,
-                state.domain.shape_device
+                state.proc_domain.shape_device
             )
 
     def reduce(
@@ -691,18 +752,21 @@ class MPIOperator:
             for buffer, field_name, compilation_type in [
                 (self.bool_buffer, "solid", "bool_scalar"),
                 (self.int_buffer, "solid_id", "int_scalar"),
-                (self.float_buffer, "density", "float_scalar"),
-                (self.float_buffer, "pop_fluid", "float_vector")
+                (self.float_buffer, "solid_density", "float_scalar"),
+                (self.float_buffer, "solid_velocity", "float_vector")
             ]:
                 layout_start, layout_end = \
                     buffer.layout[field_name]
-                field_to_copy = getattr(state.fields, field_name)
+                owner_object = getattr(
+                    state, buffer.owner[field_name]
+                )
+                field_to_copy = getattr(owner_object, field_name)
                 args = (
                     buffer.send_buff_top_bottom,
                     field_to_copy,
                     layout_start,
                     layout_end,
-                    state.domain.shape
+                    state.proc_domain.shape
                 )
                 compile_args = backend.make_compile_args(args)
                 send_copy_x = MPI_kernels_cpu.send_copy_x_scalar
@@ -721,7 +785,7 @@ class MPIOperator:
                     field_to_copy,
                     layout_start,
                     layout_end,
-                    state.domain.shape
+                    state.proc_domain.shape
                 )
                 compile_args = backend.make_compile_args(args)
                 send_copy_y = MPI_kernels_cpu.send_copy_y_scalar
@@ -760,10 +824,13 @@ class MPIOperator:
             ]:
                 layout_start, layout_end = \
                     buffer.layout[field_name]
-                field_to_copy = getattr(state.fields, field_name + "_device")
+                owner_object = getattr(
+                    state, buffer.owner[field_name]
+                )
+                field_to_copy = getattr(owner_object, field_name + "_device")
                 args = (
                     field_to_copy,
-                    state.domain.shape_device
+                    state.proc_domain.shape_device
                 )
                 compile_args = backend.make_compile_args(args)
                 exchange_x = MPI_kernels_gpu.exchange_x_scalar
@@ -798,7 +865,7 @@ class MPIOperator:
             }
 
         print_log("Compiled MPI operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
 
     def set_backend(
         self,
@@ -819,7 +886,7 @@ class MPIOperator:
             self.halo_exchange = self.halo_exchange_gpu
 
         print_log("Backend set for MPI operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
 
     def verify_kernel_signatures(
         self,
@@ -847,4 +914,21 @@ class MPIOperator:
                     " MPI operator compiled a new signature!"
                 )
         print_log("Kernel signatures verified for MPI operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
+
+
+FLOAT_DICT = {
+    # For each physics contains
+    # alias_name : (num_components, list of fields represented by alias)
+    "fluid": {
+        "pop_fluid": ("lattice_directions", ("pop_fluid", "pop_fluid_new")),
+        "velocity": ("dim", ("velocity",)),
+        "density": (1, ("density",)),
+        "pressure": (1, ("pressure",))
+    },
+    "phase": {
+        "pop_phase": ("lattice_directions", ("pop_phase", "pop_phase_new")),
+        "phase_field": (1, ("phase_field",)),
+        "grad_phase_field": ("dim", ("grad_phase_field",))
+    }
+}

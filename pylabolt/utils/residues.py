@@ -11,7 +11,7 @@ import pylabolt.parallel.gpu.compute_residues_kernels as\
 class ResidueOperator:
     def __init__(
         self,
-        model,
+        solver_config,
         state,
         comm,
         verbose=True
@@ -22,18 +22,18 @@ class ResidueOperator:
 
         """
         try:
-            print_log("-" * 80, state.domain.mpi_rank, verbose)
+            print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
             print_log("Setting up residue operator...\n",
-                      state.domain.mpi_rank, verbose)
-            self.model = model
+                      state.proc_domain.mpi_rank, verbose)
+            self.solver_config = solver_config
             self.setup_residue_operator(state)
             print_log("\nSetting up residue operator done!",
-                      state.domain.mpi_rank, verbose)
-            print_log("-" * 80, state.domain.mpi_rank, verbose)
+                      state.proc_domain.mpi_rank, verbose)
+            print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
         except Exception as e:
-            print_log("-" * 80, state.domain.mpi_rank, verbose=True)
-            print_log("FATAL ERROR!", state.domain.mpi_rank, verbose=True)
-            print_log(str(e), state.domain.mpi_rank, verbose=True)
+            print_log("-" * 80, state.proc_domain.mpi_rank, verbose=True)
+            print_log("FATAL ERROR!", state.proc_domain.mpi_rank, verbose=True)
+            print_log(str(e), state.proc_domain.mpi_rank, verbose=True)
             comm.Abort()
 
     def setup_residue_operator(
@@ -48,27 +48,43 @@ class ResidueOperator:
         Returns:
 
         """
-        self.fields_list = self.model.residue_fields
+        self.fields_dict = self.solver_config.residue_fields
         self.residues = {}
         self.fields_old = {}
-        for field_name in self.fields_list:
-            if not hasattr(state.fields, field_name):
+        self.fields_physics = {}
+        for physics_type in self.fields_dict:
+            if not hasattr(state, physics_type):
                 raise ValueError(
-                    field_name + " is not a valid field for" +
-                    " residue computation"
+                    physics_type + " is not a valid physics for the solver\n" +
+                    f"Available physics: {
+                        list(self.solver_config.physics.keys()) +
+                        ["geometry_state"]
+                    }"
+                    f" : Error in Residue operator"
                 )
-            self.fields_old.update({
-                field_name: np.zeros_like(getattr(state.fields, field_name))
-            })
-            field_shape = self.fields_old[field_name].shape
-            if len(field_shape) == 1:
-                components = 1
-            else:
-                components = field_shape[1]
-            self.residues.update({
-                "res_" + field_name:
-                np.zeros(components, dtype=state.control.precision)
-            })
+            physics_object = getattr(state, physics_type)
+            physics_dict = self.fields_dict[physics_type]
+            for field_name in physics_dict:
+                if not hasattr(physics_object.fields, field_name):
+                    raise ValueError(
+                        field_name + " is not a valid field for" +
+                        " residue computation"
+                    )
+                self.fields_old.update({
+                    field_name: np.zeros_like(
+                        getattr(physics_object.fields, field_name)
+                    )
+                })
+                field_shape = self.fields_old[field_name].shape
+                if len(field_shape) == 1:
+                    components = 1
+                else:
+                    components = field_shape[1]
+                self.residues.update({
+                    "res_" + field_name:
+                    np.zeros(components, dtype=state.control.precision)
+                })
+                self.fields_physics.update({field_name: physics_type})
 
     def compile(
         self,
@@ -86,7 +102,7 @@ class ResidueOperator:
         if backend.backend_type == "cpu":
             for item in self.fields_list:
                 args = (
-                    state.domain.size,
+                    state.proc_domain.size,
                     state.fields.solid,
                     state.fields.ghost_node,
                     getattr(state.fields, item),
@@ -108,7 +124,7 @@ class ResidueOperator:
         elif backend.backend_type == "gpu":
             for item in self.fields_list:
                 args = (
-                    state.domain.size_device,
+                    state.proc_domain.size_device,
                     state.fields.solid_device,
                     state.fields.ghost_node_device,
                     getattr(state.fields, item + "_device"),
@@ -166,7 +182,7 @@ class ResidueOperator:
             }
 
         print_log("Compiled residue operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
 
     def compute_residues_cpu(
         self,
@@ -187,11 +203,12 @@ class ResidueOperator:
         if time_step % state.control.std_out_interval != 0:
             return
         for item in self.fields_list:
+            physics_object = getattr(state, self.fields_physics[item])
             args = (
-                state.domain.size,
+                state.proc_domain.size,
                 state.fields.solid,
                 state.fields.ghost_node,
-                getattr(state.fields, item),
+                getattr(physics_object.fields, item),
                 self.fields_old[item]
             )
             if len(self.residues["res_" + item]) == 1:
@@ -240,11 +257,12 @@ class ResidueOperator:
         if time_step % state.control.std_out_interval != 0:
             return
         for item in self.fields_list:
+            physics_object = getattr(state, self.fields_physics[item])
             args = (
-                state.domain.size_device,
+                state.proc_domain.size_device,
                 state.fields.solid_device,
                 state.fields.ghost_node_device,
-                getattr(state.fields, item + "_device"),
+                getattr(physics_object.fields, item + "_device"),
                 self.fields_old_device[item],
                 self.partial_numerator_device[item],
                 self.partial_denominator_device[item]
@@ -379,7 +397,7 @@ class ResidueOperator:
                     })
 
         print_log("Backend set for residue operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
 
     def verify_kernel_signatures(
         self,
@@ -409,4 +427,4 @@ class ResidueOperator:
                 )
 
         print_log("Kernel signatures verified for residue operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)

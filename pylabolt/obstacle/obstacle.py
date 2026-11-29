@@ -5,20 +5,20 @@ from pylabolt.parallel.cpu.obstacle_kernels import (
     construct_circle,
     construct_ellipse
 )
+from pylabolt.core.fields import Fields
 
 
 class Obstacle:
     def __init__(
         self,
         simulation,
+        solver_config,
+        control,
         mesh,
         domain,
-        control,
-        fields,
+        lattice,
+        geometry,
         boundary,
-        fluid=False,
-        phase=False,
-        scalar=False,
         verbose=True
     ):
         """
@@ -40,16 +40,31 @@ class Obstacle:
         self.write_interval = 1
         self.obstacles = []
 
+        # TODO: Make this a registry framework | currently if-else
+        fields_config = {
+            "solid_velocity": ("float", "dim"),
+            "solid_density": ("float", None),
+        }
+        for physics_type in solver_config.physics:
+            if physics_type == "phase":
+                fields_config.update({
+                    "solid_phase_field": ("float", None)
+                })
+        self.fields = Fields(
+            control,
+            lattice,
+            domain,
+            fields_config
+        )
+
         # ------- Read and initialize obstacles ------- #
         self.read_obstacle_dict(
+            control,
             mesh,
             domain,
-            control,
-            fields,
+            geometry,
+            self.fields,
             boundary,
-            fluid=fluid,
-            phase=phase,
-            scalar=scalar,
             verbose=verbose
         )
 
@@ -71,14 +86,12 @@ class Obstacle:
 
     def read_obstacle_dict(
         self,
+        control,
         mesh,
         domain,
-        control,
-        fields,
+        geometry,
+        obstacle_fields,
         boundary,
-        fluid=False,
-        phase=False,
-        scalar=False,
         verbose=True
     ):
         """
@@ -106,14 +119,12 @@ class Obstacle:
                 obstacle_id,
                 user_obstacle_name,
                 user_obstacle_dict,
-                domain,
                 control,
                 mesh,
-                fields,
+                domain,
+                geometry,
+                obstacle_fields,
                 boundary,
-                fluid=fluid,
-                phase=phase,
-                scalar=scalar,
                 verbose=verbose
             )
 
@@ -200,14 +211,12 @@ class Obstacle:
         obstacle_id,
         user_obstacle_name,
         user_obstacle_dict,
-        domain,
         control,
         mesh,
-        fields,
+        domain,
+        geometry,
+        obstacle_fields,
         boundary,
-        fluid=False,
-        phase=False,
-        scalar=False,
         verbose=True
     ):
         """
@@ -232,7 +241,8 @@ class Obstacle:
                 control,
                 domain,
                 mesh,
-                fields,
+                geometry,
+                obstacle_fields,
                 boundary
             )
         elif obstacle_type == "ellipse":
@@ -243,7 +253,8 @@ class Obstacle:
                 control,
                 domain,
                 mesh,
-                fields,
+                geometry,
+                obstacle_fields,
                 boundary
             )
         elif obstacle_type == "custom":
@@ -308,6 +319,11 @@ class Obstacle:
                             arg_name + "_device",
                             arg_device
                         )
+                for field_name in self.fields.fields_list:
+                    field_device = backend.allocate_to_device(
+                        getattr(self.fields, field_name)
+                    )
+                    setattr(self.fields, field_name + "_device", field_device)
 
 
 class ObstacleData:
@@ -330,7 +346,7 @@ class ObstacleData:
         self.center = np.zeros((self.N, 2), dtype=self.dtype)
         self.ref_point = np.zeros((self.N, 2), dtype=self.dtype)
         self.inclination_angle = np.zeros((self.N, 1), dtype=self.dtype)
-        self.solid_density = np.zeros((self.N, 1), dtype=self.dtype)
+        self.solid_density_value = np.zeros((self.N, 1), dtype=self.dtype)
         self.mass = np.zeros((self.N, 1), dtype=self.dtype)
         self.moment_of_inertia = np.zeros((self.N, 1), dtype=self.dtype)
         self.static = np.ones((self.N, 1), dtype=bool)
@@ -350,7 +366,7 @@ class ObstacleData:
             self.ref_point[itr, :] = current_obstacle.ref_point
             self.mass[itr, 0] = current_obstacle.mass
             self.moment_of_inertia[itr, 0] = current_obstacle.moment_of_inertia
-            self.solid_density[itr, 0] = current_obstacle.solid_density
+            self.solid_density_value[itr, 0] = current_obstacle.solid_density_value
             self.static[itr, 0] = current_obstacle.static
             self.calculated[itr, 0] = current_obstacle.calculated
             self.rotation_allowed[itr, 0] = current_obstacle.rotation_allowed
@@ -386,8 +402,8 @@ class ObstacleData:
         self.moment_of_inertia_device = backend.allocate_to_device(
             self.moment_of_inertia
         )
-        self.solid_density_device = backend.allocate_to_device(
-            self.solid_density
+        self.solid_density_value_device = backend.allocate_to_device(
+            self.solid_density_value
         )
         self.static_device = backend.allocate_to_device(self.static)
         self.calculated_device = backend.allocate_to_device(self.calculated)
@@ -408,7 +424,8 @@ class Circle:
         control,
         domain,
         mesh,
-        fields,
+        geometry,
+        obstacle_fields,
         boundary
     ):
         """
@@ -465,13 +482,13 @@ class Circle:
             raise ValueError(
                 "density missing in obstacle: " + user_obstacle_name
             )
-        solid_density = user_obstacle_dict["density"]
-        if type(solid_density) not in (float, int):
+        solid_density_value = user_obstacle_dict["density"]
+        if type(solid_density_value) not in (float, int):
             raise ValueError(
                 "density must be float or int for obstacle type circle: " +
                 user_obstacle_name
             )
-        self.solid_density = control.precision(solid_density)
+        self.solid_density_value = control.precision(solid_density_value)
 
         if "static" not in user_obstacle_dict:
             raise ValueError(
@@ -485,7 +502,7 @@ class Circle:
             )
         self.static = static
 
-        self.mass = (np.pi * self.radius * self.radius * self.solid_density)
+        self.mass = (np.pi * self.radius * self.radius * self.solid_density_value)
         self.moment_of_inertia = self.mass * self.radius * self.radius / 2
 
         if not self.static:
@@ -563,14 +580,14 @@ class Circle:
             mesh.grid_global_shape,
             boundary.x_periodic,
             boundary.y_periodic,
-            fields.solid,
-            fields.solid_id,
-            fields.ghost_node,
-            fields.density,
-            fields.velocity,
+            geometry.fields.solid,
+            geometry.fields.solid_id,
+            geometry.fields.ghost_node,
+            obstacle_fields.solid_density,
+            obstacle_fields.solid_velocity,
             np.array([self.linear_velocity]),
             np.array([[self.angular_velocity]]),
-            np.array([[self.solid_density]]),
+            np.array([[self.solid_density_value]]),
             np.array([self.center]),
             self.radius,
             self.id,
@@ -583,7 +600,7 @@ class Circle:
             "obstacle id": self.id,
             "obstacle name": self.name,
             "obstacle type": self.type,
-            "density": self.solid_density,
+            "density": self.solid_density_value,
             "center": [float(item) for item in self.center],
             "radius": self.radius,
             "static obstacle": self.static
@@ -615,7 +632,8 @@ class Ellipse:
         control,
         domain,
         mesh,
-        fields,
+        geometry,
+        obstacle_fields,
         boundary
     ):
         """
@@ -698,13 +716,13 @@ class Ellipse:
             raise ValueError(
                 "density missing in obstacle: " + user_obstacle_name
             )
-        solid_density = user_obstacle_dict["density"]
-        if type(solid_density) not in (float, int):
+        solid_density_value = user_obstacle_dict["density"]
+        if type(solid_density_value) not in (float, int):
             raise ValueError(
                 "density must be float or int for obstacle type ellipse: " +
                 user_obstacle_name
             )
-        self.solid_density = control.precision(solid_density)
+        self.solid_density_value = control.precision(solid_density_value)
 
         if "static" not in user_obstacle_dict:
             raise ValueError(
@@ -720,7 +738,7 @@ class Ellipse:
 
         self.mass = (
             np.pi * self.semi_major_axis * self.semi_minor_axis *
-            self.solid_density
+            self.solid_density_value
         )
         self.moment_of_inertia = self.mass * (
             self.semi_major_axis * self.semi_major_axis +
@@ -804,14 +822,14 @@ class Ellipse:
             mesh.grid_global_shape,
             boundary.x_periodic,
             boundary.y_periodic,
-            fields.solid,
-            fields.solid_id,
-            fields.ghost_node,
-            fields.density,
-            fields.velocity,
+            geometry.fields.solid,
+            geometry.fields.solid_id,
+            geometry.fields.ghost_node,
+            obstacle_fields.solid_density,
+            obstacle_fields.solid_velocity,
             np.array([self.linear_velocity]),
             np.array([[self.angular_velocity]]),
-            np.array([[self.solid_density]]),
+            np.array([[self.solid_density_value]]),
             np.array([self.center]),
             self.semi_major_axis,
             self.semi_minor_axis,
@@ -826,7 +844,7 @@ class Ellipse:
             "obstacle id": self.id,
             "obstacle name": self.name,
             "obstacle type": self.type,
-            "density": self.solid_density,
+            "density": self.solid_density_value,
             "center": [float(item) for item in self.center],
             "semi-major axis": self.semi_major_axis,
             "semi-minor axis": self.semi_minor_axis,

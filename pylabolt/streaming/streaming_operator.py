@@ -6,7 +6,7 @@ import pylabolt.parallel.gpu.streaming_kernels as streaming_kernels_gpu
 class StreamingOperator:
     def __init__(
         self,
-        model,
+        solver_config,
         state,
         verbose=True
     ):
@@ -15,13 +15,13 @@ class StreamingOperator:
         Attributes:
 
         """
-        print_log("-" * 80, state.domain.mpi_rank, verbose)
+        print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
         print_log("Setting up streaming operator...",
-                  state.domain.mpi_rank, verbose)
-        self.model = model
+                  state.proc_domain.mpi_rank, verbose)
+        self.solver_config = solver_config
         print_log("Setting up streaming operator done!",
-                  state.domain.mpi_rank, verbose)
-        print_log("-" * 80, state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
+        print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
 
     def compile(
         self,
@@ -71,7 +71,7 @@ class StreamingOperator:
             })
 
         print_log("Compiled streaming operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
 
     def stream_cpu(
         self,
@@ -191,7 +191,7 @@ class StreamingOperator:
                 self.streaming_args_phase += key_args
 
         print_log("Backend set for streaming operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
 
     def verify_kernel_signatures(
         self,
@@ -221,4 +221,4 @@ class StreamingOperator:
                 )
 
         print_log("Kernel signatures verified for streaming operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)

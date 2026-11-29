@@ -9,7 +9,7 @@ class ForceOperator:
     def __init__(
         self,
         simulation,
-        model,
+        solver_config,
         state,
         comm,
         collision_operator=None,
@@ -22,25 +22,25 @@ class ForceOperator:
 
         """
         try:
-            print_log("-" * 80, state.domain.mpi_rank, verbose)
+            print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
             print_log("Setting up forcing operator...\n",
-                      state.domain.mpi_rank, verbose)
+                      state.proc_domain.mpi_rank, verbose)
             if not hasattr(simulation, "forcing_dict"):
                 raise ValueError(
                     "forcing_dict not found in simulation.py file"
                 )
-            self.model = model
+            self.solver_config = solver_config
             self.collision_operator = collision_operator
             self.phase_field_operator = phase_field_operator
             self.forcing_dict = simulation.forcing_dict
             self.read_forcing_dict(state, verbose=verbose)
             print_log("\nSetting up forcing operator done!",
-                      state.domain.mpi_rank, verbose)
-            print_log("-" * 80, state.domain.mpi_rank, verbose)
+                      state.proc_domain.mpi_rank, verbose)
+            print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
         except Exception as e:
-            print_log("-" * 80, state.domain.mpi_rank, verbose=True)
-            print_log("FATAL ERROR!", state.domain.mpi_rank, verbose=True)
-            print_log(str(e), state.domain.mpi_rank, verbose=True)
+            print_log("-" * 80, state.proc_domain.mpi_rank, verbose=True)
+            print_log("FATAL ERROR!", state.proc_domain.mpi_rank, verbose=True)
+            print_log(str(e), state.proc_domain.mpi_rank, verbose=True)
             comm.Abort()
 
     def read_forcing_dict(
@@ -55,16 +55,16 @@ class ForceOperator:
         Returns:
 
         """
-        if state.fluid:
+        if hasattr(state, "fluid"):
             self.gravity = np.zeros(2, dtype=state.control.precision)
             if "gravity" not in self.forcing_dict:
                 return
             else:
-                if self.collision_operator.forcing_fluid is None:
+                if self.collision_operator.forcing_model["fluid"] is None:
                     print_log(
                         "WARNING! gravity ignored in forcing dict" +
                         " as forcing is set to None in collision dict\n",
-                        state.domain.mpi_rank,
+                        state.proc_domain.mpi_rank,
                         verbose=verbose
                     )
                 else:
@@ -92,10 +92,10 @@ class ForceOperator:
         Returns:
 
         """
-        if state.fluid:
+        if hasattr(state, "fluid"):
             print_log(
                 f"{'Gravity':<30}: {self.gravity}",
-                state.domain.mpi_rank, verbose=verbose
+                state.proc_domain.mpi_rank, verbose=verbose
             )
 
     def compile(
@@ -135,7 +135,7 @@ class ForceOperator:
             pass
 
         print_log("Compiled force operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
 
     def compute_force_field_cpu(
         self,
@@ -197,14 +197,14 @@ class ForceOperator:
                 setattr(self, arg_name + "_device", arg_device)
             suffix = "_device"
 
-        if state.fluid:
+        if hasattr(state, "fluid"):
             self.compute_gravity_force = getattr(
                 force_field_kernels_module,
                 "compute_gravity_force"
             )
 
             self.compute_gravity_force_args = (
-                getattr(state.domain, "size" + suffix),
+                getattr(state.proc_domain, "size" + suffix),
                 getattr(state.fields, "solid" + suffix),
                 getattr(state.fields, "ghost_node" + suffix),
                 getattr(state.fields, "density" + suffix),
@@ -216,7 +216,7 @@ class ForceOperator:
             pass
 
         print_log("Backend set for force operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
 
     def verify_kernel_signatures(
         self,
@@ -245,4 +245,4 @@ class ForceOperator:
                     f" force operator compiled a new signature!"
                 )
         print_log("Kernel signatures verified for force operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)

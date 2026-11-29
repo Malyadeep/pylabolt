@@ -12,5 +12,7 @@ build/
 .pytest_cache/
 .mypy_cache/
 config_tests/
+refactor_tests/
 backend_compare_tests/
 .DS_Store
+tutorials/

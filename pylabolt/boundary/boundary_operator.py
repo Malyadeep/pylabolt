@@ -13,7 +13,7 @@ import pylabolt.parallel.gpu.force_torque_kernels as force_torque_kernels_gpu
 class BoundaryOperator:
     def __init__(
         self,
-        model,
+        solver_config,
         state,
         verbose=True
     ):
@@ -22,14 +22,14 @@ class BoundaryOperator:
         Attributes:
 
         """
-        print_log("-" * 80, state.domain.mpi_rank, verbose)
+        print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
         print_log("Setting up boundary condition operator...",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
         self.no_of_boundaries = len(state.boundary.boundary_elements)
-        self.model = model
+        self.solver_config = solver_config
         print_log("Setting up boundary condition operator done!",
-                  state.domain.mpi_rank, verbose)
-        print_log("-" * 80, state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
+        print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
 
     def compile(
         self,
@@ -133,7 +133,7 @@ class BoundaryOperator:
                                 set(self.reduce_force_kernel.signatures)
                         })
 
-        print_log("Compiled boundary operator", state.domain.mpi_rank, verbose)
+        print_log("Compiled boundary operator", state.proc_domain.mpi_rank, verbose)
 
     def set_boundary_cpu(
         self,
@@ -397,7 +397,7 @@ class BoundaryOperator:
                 self.boundary_force_args.append(args)
 
         print_log("Backend set for boundary operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
 
     def verify_kernel_signatures(
         self,
@@ -456,7 +456,7 @@ class BoundaryOperator:
                     )
 
         print_log("Kernel signatures verified for boundary operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
 
 
 def make_args(args_dict, state, boundary_element, backend_suffix):

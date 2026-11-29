@@ -13,7 +13,7 @@ import pylabolt.parallel.gpu.force_torque_kernels as\
 class ObstacleOperator:
     def __init__(
         self,
-        model,
+        solver_config,
         state,
         force_operator,
         verbose=True
@@ -23,14 +23,14 @@ class ObstacleOperator:
         Attributes:
 
         """
-        print_log("-" * 80, state.domain.mpi_rank, verbose)
+        print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
         print_log("Setting up obstacle operator...",
-                  state.domain.mpi_rank, verbose)
-        self.model = model
+                  state.proc_domain.mpi_rank, verbose)
+        self.solver_config = solver_config
         self.force_operator = force_operator
         print_log("Setting up obstacle operator done!",
-                  state.domain.mpi_rank, verbose)
-        print_log("-" * 80, state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
+        print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
 
     def initialize_obstacles(
         self,
@@ -68,14 +68,14 @@ class ObstacleOperator:
                 print_log(
                     f"Fluid Boundary node overlap detected for"
                     f" {conflict_count[0]} nodes!",
-                    state.domain.mpi_rank, verbose=True
+                    state.proc_domain.mpi_rank, verbose=True
                 )
                 print_log(
                     "This indicates two solid obstacles have" +
                     " a common fluid boundary node which is illegal!\n" +
                     "To avoid this issue, ensure solid particle surfaces " +
                     "have 2-3 lattice nodes in between.",
-                    state.domain.mpi_rank, verbose=True
+                    state.proc_domain.mpi_rank, verbose=True
                 )
                 mpi_operator.comm.Abort()
 
@@ -282,14 +282,14 @@ class ObstacleOperator:
             print_log(
                 f"Fluid Boundary node overlap detected for"
                 f" {global_sum_overlap[0]} nodes!",
-                state.domain.mpi_rank, verbose=True
+                state.proc_domain.mpi_rank, verbose=True
             )
             print_log(
                 "This indicates two solid obstacles have" +
                 " a common fluid boundary node which is illegal!\n" +
                 "To avoid this issue, ensure solid particle surfaces have " +
                 "2-3 lattice nodes in between.",
-                state.domain.mpi_rank, verbose=True
+                state.proc_domain.mpi_rank, verbose=True
             )
             mpi_operator.comm.Abort()
 
@@ -1049,8 +1049,8 @@ class ObstacleOperator:
                     self.compute_force_torque_args += tuple([arg])
 
         self.compute_obstacle_boundary_args = (
-            getattr(state.domain, "size" + arg_suffix),
-            getattr(state.domain, "shape" + arg_suffix),
+            getattr(state.proc_domain, "size" + arg_suffix),
+            getattr(state.proc_domain, "shape" + arg_suffix),
             getattr(state.lattice, "cx" + arg_suffix),
             getattr(state.lattice, "cy" + arg_suffix),
             getattr(state.lattice, "no_of_directions" + arg_suffix),
@@ -1061,8 +1061,8 @@ class ObstacleOperator:
             getattr(state.fields, "ghost_node" + arg_suffix)
         )
         self.check_fluid_boundary_overlap_args = (
-            getattr(state.domain, "size" + arg_suffix),
-            getattr(state.domain, "shape" + arg_suffix),
+            getattr(state.proc_domain, "size" + arg_suffix),
+            getattr(state.proc_domain, "shape" + arg_suffix),
             getattr(state.lattice, "cx" + arg_suffix),
             getattr(state.lattice, "cy" + arg_suffix),
             getattr(state.lattice, "no_of_directions" + arg_suffix),
@@ -1078,9 +1078,9 @@ class ObstacleOperator:
             args = ()
             if current_obstacle.type == "circle":
                 args = (
-                    getattr(state.domain, "size" + arg_suffix),
-                    getattr(state.domain, "shape" + arg_suffix),
-                    getattr(state.domain, "offset" + arg_suffix),
+                    getattr(state.proc_domain, "size" + arg_suffix),
+                    getattr(state.proc_domain, "shape" + arg_suffix),
+                    getattr(state.proc_domain, "offset" + arg_suffix),
                     getattr(state.mesh, "grid_global_shape" + arg_suffix),
                     getattr(state.boundary, "x_periodic" + arg_suffix),
                     getattr(state.boundary, "y_periodic" + arg_suffix),
@@ -1094,9 +1094,9 @@ class ObstacleOperator:
                 )
             elif current_obstacle.type == "ellipse":
                 args = (
-                    getattr(state.domain, "size" + arg_suffix),
-                    getattr(state.domain, "shape" + arg_suffix),
-                    getattr(state.domain, "offset" + arg_suffix),
+                    getattr(state.proc_domain, "size" + arg_suffix),
+                    getattr(state.proc_domain, "shape" + arg_suffix),
+                    getattr(state.proc_domain, "offset" + arg_suffix),
                     getattr(state.mesh, "grid_global_shape" + arg_suffix),
                     getattr(state.boundary, "x_periodic" + arg_suffix),
                     getattr(state.boundary, "y_periodic" + arg_suffix),
@@ -1163,7 +1163,7 @@ class ObstacleOperator:
                             )
                         })
                 self.snapshot_fields_args = (
-                    state.domain.size,
+                    state.proc_domain.size,
                     state.lattice.no_of_directions,
                     getattr(state.fields, "surface_normals" + arg_suffix)
                 )
@@ -1180,8 +1180,8 @@ class ObstacleOperator:
                     obstacle_kernels_module.refill_nodes_single_phase
                 self.refill_nodes_args = (
                     getattr(state.control, "float_min" + arg_suffix),
-                    getattr(state.domain, "size" + arg_suffix),
-                    getattr(state.domain, "shape" + arg_suffix),
+                    getattr(state.proc_domain, "size" + arg_suffix),
+                    getattr(state.proc_domain, "shape" + arg_suffix),
                     getattr(state.lattice, "cx" + arg_suffix),
                     getattr(state.lattice, "cy" + arg_suffix),
                     getattr(state.lattice, "weights" + arg_suffix),
@@ -1230,9 +1230,9 @@ class ObstacleOperator:
                 if (current_obstacle.type == "circle" and
                         not current_obstacle.static):
                     args = (
-                        getattr(state.domain, "size" + arg_suffix),
-                        getattr(state.domain, "shape" + arg_suffix),
-                        getattr(state.domain, "offset" + arg_suffix),
+                        getattr(state.proc_domain, "size" + arg_suffix),
+                        getattr(state.proc_domain, "shape" + arg_suffix),
+                        getattr(state.proc_domain, "offset" + arg_suffix),
                         getattr(state.mesh, "grid_global_shape" + arg_suffix),
                         getattr(state.boundary, "x_periodic" + arg_suffix),
                         getattr(state.boundary, "y_periodic" + arg_suffix),
@@ -1252,9 +1252,9 @@ class ObstacleOperator:
                 elif (current_obstacle.type == "ellipse" and
                         not current_obstacle.static):
                     args = (
-                        getattr(state.domain, "size" + arg_suffix),
-                        getattr(state.domain, "shape" + arg_suffix),
-                        getattr(state.domain, "offset" + arg_suffix),
+                        getattr(state.proc_domain, "size" + arg_suffix),
+                        getattr(state.proc_domain, "shape" + arg_suffix),
+                        getattr(state.proc_domain, "offset" + arg_suffix),
                         getattr(state.mesh, "grid_global_shape" + arg_suffix),
                         getattr(state.boundary, "x_periodic" + arg_suffix),
                         getattr(state.boundary, "y_periodic" + arg_suffix),
@@ -1322,4 +1322,4 @@ class ObstacleOperator:
                     )
 
         print_log("Kernel signatures verified for obstacle operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)

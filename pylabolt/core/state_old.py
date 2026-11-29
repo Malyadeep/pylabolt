@@ -5,7 +5,7 @@ import pylabolt.base.transport as transport
 import pylabolt.base.fields as fields
 import pylabolt.base.boundary as boundary
 import pylabolt.base.obstacle as obstacle
-import pylabolt.parallel.domain as domain
+import pylabolt.parallel.proc_domain as proc_domain
 
 from pylabolt.base.init_fields import init_fields
 from pylabolt.utils.helpers import print_log
@@ -50,7 +50,7 @@ class State:
                 verbose=True
             )
 
-            self.domain = domain.Domain(
+            self.domain = proc_domain.Domain(
                 simulation,
                 self.mesh,
                 comm,

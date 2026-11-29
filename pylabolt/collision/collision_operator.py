@@ -11,7 +11,7 @@ class CollisionOperator:
     def __init__(
         self,
         simulation,
-        model,
+        solver_config,
         state,
         comm,
         verbose=True
@@ -22,23 +22,23 @@ class CollisionOperator:
 
         """
         try:
-            print_log("-" * 80, state.domain.mpi_rank, verbose)
+            print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
             print_log("Setting up collision operator...\n",
-                      state.domain.mpi_rank, verbose)
+                      state.proc_domain.mpi_rank, verbose)
             if not hasattr(simulation, "collision_dict"):
                 raise ValueError(
                     "collision_dict not found in simulation.py file"
                 )
-            self.model = model
+            self.solver_config = solver_config
             self.collision_dict = simulation.collision_dict
             self.read_collision_dict(state, verbose=verbose)
             print_log("\nSetting up collision operator done!",
-                      state.domain.mpi_rank, verbose)
-            print_log("-" * 80, state.domain.mpi_rank, verbose)
+                      state.proc_domain.mpi_rank, verbose)
+            print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
         except Exception as e:
-            print_log("-" * 80, state.domain.mpi_rank, verbose=True)
-            print_log("FATAL ERROR!", state.domain.mpi_rank, verbose=True)
-            print_log(str(e), state.domain.mpi_rank, verbose=True)
+            print_log("-" * 80, state.proc_domain.mpi_rank, verbose=True)
+            print_log("FATAL ERROR!", state.proc_domain.mpi_rank, verbose=True)
+            print_log(str(e), state.proc_domain.mpi_rank, verbose=True)
             comm.Abort()
 
     def read_collision_dict(
@@ -53,85 +53,102 @@ class CollisionOperator:
         Returns:
 
         """
-        if state.fluid:
-            if "fluid" not in self.collision_dict:
-                raise ValueError("fluid missing in collision_dict")
-            fluid_dict = self.collision_dict["fluid"]
-            for key in ["model", "equilibrium", "forcing_model"]:
-                if key not in fluid_dict:
-                    raise ValueError(key + " missing in fluid: collision_dict")
-            self.collision_fluid = fluid_dict["model"]
-            self.equilibrium_fluid = fluid_dict["equilibrium"]
-            self.forcing_fluid = fluid_dict["forcing_model"]
-            if (self.collision_fluid not in
-                    self.model.collision_models["fluid"]):
-                raise ValueError(
-                    "Unsupported fluid collision model: " +
-                    self.collision_fluid +
-                    "\nAvailable models: " +
-                    str(self.model.collision_models["fluid"])
-                )
-            if (self.equilibrium_fluid not in
-                    self.model.equilibrium_models["fluid"]):
-                raise ValueError(
-                    "Unsupported fluid equilibrium model: " +
-                    self.equilibrium_fluid +
-                    "\nAvailable models: " +
-                    str(self.model.equilibrium_models["fluid"])
-                )
-            if self.forcing_fluid not in self.model.forcing_models["fluid"]:
-                raise ValueError(
-                    "Unsupported fluid forcing model: " + self.forcing_fluid +
-                    "\nAvailable models: " +
-                    str(self.model.forcing_models["fluid"])
-                )
-
-            self.tau_fluid = state.transport.kin_visc *\
-                state.lattice.inv_cs_2 + 0.5
-            self.omega_fluid = 1 / self.tau_fluid
-            if self.collision_fluid == "MRT":
-                self.setup_MRT_params(state)
-                self.collision_params = tuple([
-                    self.omega_fluid
-                ])
-            elif self.collision_fluid == "BGK":
-                self.collision_params = tuple([
-                    self.omega_fluid
-                ])
-
-        if state.phase:
-            if "phase" not in self.collision_dict:
-                raise ValueError("phase missing in collision_dict")
-            phase_dict = self.collision_dict["phase"]
-            if "model" not in phase_dict:
-                raise ValueError("model missing in phase: collision_dict")
-            self.model_phase = phase_dict["model"]
-            if self.model_phase not in self.model.collision_models["phase"]:
-                raise ValueError(
-                    "Unsupported phase collision model: " + self.model_phase +
-                    "\nAvailable models: " +
-                    self.model.collision_models["phase"]
-                )
-            if self.model_phase == "segregation":
-                self.equilibrium_phase = None
-            else:
-                if "equilibrium" not in phase_dict:
+        self.collision_model = {}
+        self.equilibrium_model = {}
+        self.forcing_model = {}
+        self.omega = {}
+        self.collision_params = {}
+        for physics_type in self.solver_config.physics:
+            if physics_type not in self.collision_dict:
+                raise ValueError(f"{physics_type} missing in collision_dict")
+            physics_dict = self.collision_dict[physics_type]
+            config = {
+                "collision_required": False,
+                "equilibrium_required": False,
+                "forcing_required": False
+            }
+            for key in ["collision", "equilibrium", "forcing"]:
+                value = self.solver_config.physics[
+                    physics_type
+                ][key + "_models"]
+                if value is not None:
+                    config[key + "_required"] = True
+                if value is not None and (key + "_model") not in physics_dict:
                     raise ValueError(
-                        "equilibrium missing in phase: collision_dict"
+                        f"{key} missing in {physics_type}: collision_dict"
                     )
-                self.equilibrium_phase = phase_dict["equilibrium"]
-                if (self.equilibrium_phase not in
-                        self.model.equilibrium_models["phase"]):
+            for key in ["collision", "equilibrium", "forcing"]:
+                model_dict = getattr(self, key + "_model")
+                value = self.solver_config.physics[
+                    physics_type
+                ][key + "_models"]
+                if config[key + "_required"]:
+                    user_input = physics_dict[key + "_model"]
+                    if (user_input not in value):
+                        raise ValueError(
+                            f"Unsupported fluid {key} model: " +
+                            self.collision_fluid +
+                            "\nAvailable models: " +
+                            str(self.model.collision_models["fluid"])
+                        )
+                    model_dict[physics_type] = user_input
+                else:
+                    model_dict[physics_type] = None
+
+            if "relaxation_param" not in physics_dict:
+                raise ValueError(
+                    f"relaxation_param missing in {physics_type}:"
+                    f" collision_dict"
+                )
+            relaxation_param = physics_dict["relaxation_param"]
+            if (not isinstance(relaxation_param, tuple) and
+                    len(relaxation_param) != 2):
+                raise ValueError(
+                    "relaxation_param must be a tuple with entry: " +
+                    "(type of parameter, parameter name)"
+                )
+            relaxation_param_type, relaxation_param_name = relaxation_param
+            physics_object = getattr(state, physics_type)
+            if not hasattr(
+                physics_object.transport,
+                relaxation_param_name
+            ):
+                raise ValueError(
+                    f"{relaxation_param_name} not a transport entry"
+                    f" for physics type: {physics_type} in collsion_dict"
+                )
+            transport_param = getattr(
+                physics_object.transport,
+                relaxation_param_name
+            )
+            if relaxation_param_type == "constant":
+                if not isinstance(transport_param, (int, float)):
                     raise ValueError(
-                        "Unsupported phase equilibrium model: " +
-                        self.equilibrium_phase
+                        "For relaxation parameter type constant,"
+                        " transport parameter must be int/float"
                     )
+            elif relaxation_param_type == "local":
+                if not isinstance(transport_param, np.ndarray):
+                    raise ValueError(
+                        "For relaxation parameter type constant,"
+                        " transport parameter must be numpy"
+                        " array of domain size"
+                    )
+            tau = transport_param * state.lattice.inv_cs_2 + 0.5
+            self.omega.update({physics_type: 1 / tau})
+            if self.collision_model[physics_type] == "MRT":
+                self.setup_MRT_params(state, self.omega[physics_type])
+            self.collision_params[physics_type] = tuple([
+                self.omega[physics_type],
+                transport_param
+            ])
 
         self.log_collision_operator_data(state, verbose=verbose)
 
     def setup_MRT_params(
         self,
-        state
+        state,
+        omega_value
     ):
         """
         Sets up MRT matrices
@@ -156,8 +173,7 @@ class CollisionOperator:
         ], dtype=state.control.precision)
         self.inv_M = np.linalg.inv(self.M)
         self.diag_vec = np.array(
-            [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
-             self.omega_fluid, self.omega_fluid],
+            [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, omega_value, omega_value],
             dtype=state.control.precision
         )
         self.S = np.diag(self.diag_vec, k=0)
@@ -176,28 +192,21 @@ class CollisionOperator:
         Returns:
 
         """
-        if state.fluid:
+        for physics_type in self.solver_config.physics:
             print_log(
-                f"{'Fluid collision model':<30}: {self.collision_fluid}",
-                state.domain.mpi_rank, verbose=verbose
+                f"{f'{physics_type} collision model':<30}: "
+                f"{self.collision_model[physics_type]}",
+                state.proc_domain.mpi_rank, verbose=verbose
             )
             print_log(
-                f"{'Fluid equilibrium model':<30}: {self.equilibrium_fluid}",
-                state.domain.mpi_rank, verbose=verbose
+                f"{f'{physics_type} equilibrium model':<30}: "
+                f"{self.equilibrium_model[physics_type]}",
+                state.proc_domain.mpi_rank, verbose=verbose
             )
             print_log(
-                f"{'Fluid forcing model':<30}: {str(self.forcing_fluid)}",
-                state.domain.mpi_rank, verbose=verbose
-            )
-
-        if state.phase:
-            print_log(
-                f"{'Phase collision model':<30}: {self.collision_phase}",
-                state.domain.mpi_rank, verbose=verbose
-            )
-            print_log(
-                f"{'Phase equilibrium model':<30}: {self.equilibrium_phase}",
-                state.domain.mpi_rank, verbose=verbose
+                f"{f'{physics_type} forcing model':<30}: "
+                f"{self.forcing_model[physics_type]}",
+                state.proc_domain.mpi_rank, verbose=verbose
             )
 
     def compile(
@@ -284,7 +293,7 @@ class CollisionOperator:
             })
 
         print_log("Compiled collision operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
 
     def collide_cpu(
         self,
@@ -521,7 +530,7 @@ class CollisionOperator:
                 )
 
         print_log("Backend set for collision operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
 
     def verify_kernel_signatures(
         self,
@@ -560,4 +569,4 @@ class CollisionOperator:
                     f" collision operator compiled a new signature!"
                 )
         print_log("Kernel signatures verified for collision operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)

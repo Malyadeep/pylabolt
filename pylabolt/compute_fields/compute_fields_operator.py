@@ -8,7 +8,7 @@ import pylabolt.parallel.gpu.compute_fields_kernels as\
 class ComputeFieldsOperator:
     def __init__(
         self,
-        model,
+        solver_config,
         state,
         verbose=True
     ):
@@ -17,13 +17,13 @@ class ComputeFieldsOperator:
         Attributes:
 
         """
-        print_log("-" * 80, state.domain.mpi_rank, verbose)
+        print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
         print_log("Setting up compute fields operator...",
-                  state.domain.mpi_rank, verbose)
-        self.model = model
+                  state.proc_domain.mpi_rank, verbose)
+        self.solver_config = solver_config
         print_log("Setting up compute fields operator done!",
-                  state.domain.mpi_rank, verbose)
-        print_log("-" * 80, state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
+        print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
 
     def compile(
         self,
@@ -57,7 +57,7 @@ class ComputeFieldsOperator:
             })
 
         print_log("Compiled compute fields operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
 
     def compute_fields_cpu(
         self,
@@ -177,7 +177,7 @@ class ComputeFieldsOperator:
             })
 
         print_log("Backend set for compute fields operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
 
     def verify_kernel_signatures(
         self,
@@ -207,7 +207,7 @@ class ComputeFieldsOperator:
                 )
 
         print_log("Kernel signatures verified for compute fields operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
 
 
 class ArgsContainer:

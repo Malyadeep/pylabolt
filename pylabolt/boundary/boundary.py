@@ -14,10 +14,9 @@ class BoundaryElement:
         location,
         domain,
         control,
-        fields,
-        wall=False,
-        fluid_config=None,
-        phase_config=None
+        geometry,
+        physics_configs,
+        wall=False
     ):
         """
         Container for each boundary element data
@@ -32,34 +31,25 @@ class BoundaryElement:
         self.periodic = False
         self.wall = wall
         self.force = np.zeros(2, dtype=control.precision)
-        if fluid_config is not None:
-            self.type_fluid = fluid_config["type"]
-            if self.type_fluid == "periodic":
+        self.scalar_value = {}
+        self.vector_value = {}
+        self.boundary_type = {}
+        for config in physics_configs:
+            if config["boundary_type"] == "periodic":
                 self.periodic = True
-            self.scalar_fluid = control.precision(0)
-            self.vector_fluid = np.zeros(2, dtype=control.precision)
-            if fluid_config["scalar_value"] is not None:
-                self.scalar_fluid = control.precision(
-                    fluid_config["scalar_value"]
+            self.boundary_type.update({
+                config["physics_type"]: config["boundary_type"]
+            })
+            self.scalar_value.update({
+                config["physics_type"]:
+                control.precision(config["scalar_value"])
+            })
+            self.vector_value.update({
+                config["physics_type"]: np.array(
+                    config["vector_value"], dtype=control.precision
                 )
-            if fluid_config["vector_value"] is not None:
-                self.vector_fluid = np.array(
-                    fluid_config["vector_value"], dtype=control.precision
-                )
-        if phase_config is not None:
-            self.type_phase = phase_config["type"]
-            if self.type_phase == "periodic":
-                self.periodic = True
-            self.scalar_phase = control.precision(0)
-            self.vector_phase = np.zeros(2, dtype=control.precision)
-            if phase_config["scalar_value"] is not None:
-                self.scalar_phase = control.precision(
-                    phase_config["scalar_value"]
-                )
-            if phase_config["vector_value"] is not None:
-                self.vector_phase = np.array(
-                    phase_config["vector_value"], dtype=control.precision
-                )
+            })
+
         if self.location == "bottom":
             self.surface_normals = np.array([0, 1], dtype=control.precision)
             self.out_list = np.array([4, 7, 8], dtype=int)
@@ -81,7 +71,9 @@ class BoundaryElement:
             domain
         )
         if self.periodic is True:
-            fields.periodic_boundary[self.boundary_nodes] = True
+            geometry.fields.periodic_boundary[
+                self.boundary_nodes
+            ] = True
 
     def allocate_boundary_nodes(
         self,
@@ -131,13 +123,11 @@ class Boundary:
     def __init__(
         self,
         simulation,
+        solver_config,
+        control,
         mesh,
         domain,
-        control,
-        fields,
-        fluid=False,
-        phase=False,
-        scalar=False,
+        geometry,
         verbose=True
     ):
         """
@@ -152,9 +142,6 @@ class Boundary:
             raise ValueError(
                 "boundary_dict not found in simulation.py file"
             )
-        self.fluid = fluid
-        self.phase = phase
-        self.scalar = scalar
         self.boundary_dict = simulation.boundary_dict
         self.compute_force = False
         self.write_boundary_data = False
@@ -165,13 +152,11 @@ class Boundary:
 
         # ------- Read and initialize boundary elements ------- #
         self.read_boundary_dict(
+            solver_config,
             mesh,
             domain,
             control,
-            fields,
-            fluid=fluid,
-            phase=phase,
-            scalar=scalar,
+            geometry,
             verbose=verbose
         )
 
@@ -183,13 +168,11 @@ class Boundary:
 
     def read_boundary_dict(
         self,
+        solver_config,
         mesh,
         domain,
         control,
-        fields,
-        fluid=False,
-        phase=False,
-        scalar=False,
+        geometry,
         verbose=True
     ):
         """
@@ -213,15 +196,13 @@ class Boundary:
             user_boundary_name = key
             user_boundary_dict = self.boundary_dict[key]
             self.read_user_boundary_dict(
+                solver_config,
                 user_boundary_name,
                 user_boundary_dict,
                 mesh,
                 domain,
                 control,
-                fields,
-                fluid=fluid,
-                phase=phase,
-                scalar=scalar,
+                geometry,
                 verbose=verbose
             )
 
@@ -282,15 +263,13 @@ class Boundary:
 
     def read_user_boundary_dict(
         self,
+        solver_config,
         user_boundary_name,
         user_boundary_dict,
         mesh,
         domain,
         control,
-        fields,
-        fluid=False,
-        phase=False,
-        scalar=False,
+        geometry,
         verbose=True
     ):
         """
@@ -301,16 +280,6 @@ class Boundary:
         Returns:
 
         """
-        fluid_config = {
-            "type": None,
-            "scalar_value": None,
-            "vector_value": None
-        }
-        phase_config = {
-            "type": None,
-            "scalar_value": None,
-            "vector_value": None
-        }
         if "wall" not in user_boundary_dict:
             raise ValueError(
                 "wall missing in boundary: " + user_boundary_name
@@ -362,114 +331,49 @@ class Boundary:
                 )
 
         # ------- Validate fluid dict ------- #
-        if fluid:
-            if "fluid" not in user_boundary_dict:
+        physics_configs = []
+        for physics_type in solver_config.physics:
+            if physics_type not in user_boundary_dict:
                 raise ValueError(
-                    "fluid missing in boundary: " + user_boundary_name
+                    physics_type + " missing in boundary: " +
+                    user_boundary_name
                 )
-            fluid_dict = user_boundary_dict["fluid"]
-            if "type" not in fluid_dict:
+            physics_dict = user_boundary_dict[physics_type]
+            if "type" not in physics_dict:
                 raise ValueError(
-                    "type missing in fluid section of boundary: "
-                    + user_boundary_name
+                    f"type missing in {physics_type}"
+                    f":section of boundary: {user_boundary_name}"
                 )
-            boundary_type = fluid_dict["type"]
-            supported_fluid_bcs = [
-                "bounce_back",
-                "fixed_velocity",
-                "fixed_pressure",
-                "periodic"
-            ]
-            if boundary_type not in supported_fluid_bcs:
+            boundary_type = physics_dict["type"]
+            supported_bcs = SUPPORTED_BCS[physics_type]
+            if boundary_type not in supported_bcs:
                 raise ValueError(
-                    "Unsupported boundary condition for fluid: " +
-                    boundary_type
+                   f"Unsupported boundary condition for {physics_type}:"
+                   f" {boundary_type}"
                 )
-            fluid_config["type"] = boundary_type
-            if boundary_type == "fixed_velocity":
-                if "value" not in fluid_dict:
-                    raise ValueError(
-                        "value missing in fluid section of boundary: "
-                        + user_boundary_name
-                    )
-                boundary_value = fluid_dict["value"]
-                if (not isinstance(boundary_value, list) or
-                        len(boundary_value) != 2):
-                    raise ValueError(
-                        "value for fixed_velocity must be a list (ux, uy): "
-                        + user_boundary_name
-                    )
-                fluid_config["vector_value"] =\
-                    np.array(boundary_value, dtype=control.precision)
-            elif boundary_type == "fixed_pressure":
-                if "value" not in fluid_dict:
-                    raise ValueError(
-                        "value missing in fluid section of boundary: "
-                        + user_boundary_name
-                    )
-                boundary_value = fluid_dict["value"]
-                if (not isinstance(boundary_value, int) and
-                        not isinstance(boundary_value, float)):
-                    raise ValueError(
-                        "value for fixed_pressure must be a float or int: "
-                        + user_boundary_name
-                    )
-                fluid_config["scalar_value"] =\
-                    control.precision(boundary_value)
-
-        # ------- Validate phase dict ------- #
-        if phase:
-            if "phase" not in user_boundary_dict:
-                raise ValueError(
-                    "phase missing in boundary: " + user_boundary_name
-                )
-            phase_dict = user_boundary_dict["phase"]
-            if "type" not in phase_dict:
-                raise ValueError(
-                    "type missing in phase section of boundary: "
-                    + user_boundary_name
-                )
-            boundary_type = phase_dict["type"]
-            supported_phase_bcs = [
-                "bounce_back",
-                "fixed_value",
-                "periodic"
-            ]
-            if boundary_type not in supported_phase_bcs:
-                raise ValueError(
-                    "Unsupported boundary condition for phase: " +
-                    boundary_type
-                )
-            phase_config["type"] = boundary_type
-            if boundary_type == "fixed_value":
-                if "value" not in phase_dict:
-                    raise ValueError(
-                        "value missing in phase section of boundary: "
-                        + user_boundary_name
-                    )
-                boundary_value = phase_dict["value"]
-                if (not isinstance(boundary_value, int) and
-                        not isinstance(boundary_value, float)):
-                    raise ValueError(
-                        "value for fixed_value must be a float or int: "
-                        + user_boundary_name
-                    )
-                phase_config["scalar_value"] =\
-                    control.precision(boundary_value)
-
-        # ------- Validate scalar dict ------- #
-        if scalar:
-            if "scalar_value" not in user_boundary_dict:
-                # TODO: no scalar transport solver implemented
-                pass
-
-        if (fluid_config["type"] == "periodic" or
-                phase_config["type"] == "periodic"):
-            self.validate_periodic_boundary(
+            vector_value, scalar_value = self.validate_boundary_entry(
+                supported_bcs,
+                boundary_type,
+                physics_dict,
+                physics_type,
                 user_boundary_name,
-                segments,
-                mesh
+                control
             )
+            physics_configs.append(
+                {
+                    "physics_type": physics_type,
+                    "boundary_type": boundary_type,
+                    "scalar_value": scalar_value,
+                    "vector_value": vector_value
+                }
+            )
+
+            if boundary_type == "periodic":
+                self.validate_periodic_boundary(
+                    user_boundary_name,
+                    segments,
+                    mesh
+                )
 
         # ------- Create boundary elements ------- #
         orientations = []
@@ -500,10 +404,9 @@ class Boundary:
                 locations[segment_no],
                 domain,
                 control,
-                fields,
-                wall=wall,
-                fluid_config=fluid_config,
-                phase_config=phase_config
+                geometry,
+                physics_configs,
+                wall=wall
             )
             self.boundary_elements.append(boundary_element)
 
@@ -513,10 +416,44 @@ class Boundary:
             orientations,
             locations,
             domain,
-            fluid_config=fluid_config,
-            phase_config=phase_config,
+            physics_configs,
             verbose=verbose
         )
+
+    def validate_boundary_entry(
+        self,
+        supported_bcs,
+        boundary_type,
+        physics_dict,
+        physics_type,
+        user_boundary_name,
+        control
+    ):
+        value = supported_bcs[boundary_type]["value"]
+        if value is None:
+            return None, None
+        value_dtype = value[0]
+        value_length = value[1]
+        if "value" not in physics_dict:
+            raise ValueError(
+                f"value missing in {physics_type} section of boundary: "
+                + user_boundary_name
+            )
+        boundary_value = physics_dict["value"]
+        if type(boundary_value) not in value_dtype:
+            raise ValueError(
+                f"value for {boundary_type} must be {value_dtype}: "
+                + user_boundary_name
+            )
+        if type(boundary_value) in (list, tuple):
+            if len(boundary_value) != value_length:
+                raise ValueError(
+                    f"value for {boundary_type} must have length"
+                    f" {value_length}: {user_boundary_name}"
+                )
+            return np.array(boundary_value, dtype=control.precision), None
+        else:
+            return None, control.precision(boundary_value)
 
     def validate_periodic_boundary(
         self,
@@ -609,8 +546,7 @@ class Boundary:
         orientations,
         locations,
         domain,
-        fluid_config=None,
-        phase_config=None,
+        physics_configs,
         verbose=True
     ):
         """
@@ -622,24 +558,26 @@ class Boundary:
         """
         print_log("boundary name: " + user_boundary_name,
                   domain.mpi_rank, verbose)
-        if fluid_config["type"] is not None:
-            print_log("fluid boundary condition:" + fluid_config["type"],
-                      domain.mpi_rank, verbose)
-            if fluid_config["scalar_value"] is not None:
-                print_log("fluid value:" + str(fluid_config["scalar_value"]),
-                          domain.mpi_rank, verbose)
-            if fluid_config["vector_value"] is not None:
-                print_log("fluid value:" + str(fluid_config["vector_value"]),
-                          domain.mpi_rank, verbose)
-        if phase_config["type"] is not None:
-            print_log("phase boundary condition:" + phase_config["type"],
-                      domain.mpi_rank, verbose)
-            if phase_config["scalar_value"] is not None:
-                print_log("phase value:" + str(phase_config["scalar_value"]),
-                          domain.mpi_rank, verbose)
-            if phase_config["vector_value"] is not None:
-                print_log("phase value:" + str(phase_config["vector_value"]),
-                          domain.mpi_rank, verbose)
+        for config in physics_configs:
+            print_log(
+                f"{config["physics_type"]} boundary condition:"
+                f" {config["boundary_type"]:20}",
+                domain.mpi_rank, verbose
+            )
+            if config["scalar_value"] is not None:
+                print(config["scalar_value"])
+                print_log(
+                    f"{config["physics_type"]} value:"
+                    f" {config["scalar_value"]:20}",
+                    domain.mpi_rank, verbose
+                )
+            if config["vector_value"] is not None:
+                print_log(
+                    config["physics_type"] + " value: ".ljust(20) +
+                    str(config["vector_value"]),
+                    domain.mpi_rank, verbose
+                )
+
         print_log("segments:", domain.mpi_rank, verbose)
         for segment_no in range(len(segments)):
             print_log(
@@ -678,22 +616,27 @@ class Boundary:
                 "inv_list",
                 "surface_normals"
             ]
-            if self.fluid:
-                self._device_attrs_element.extend([
-                    "scalar_fluid",
-                    "vector_fluid",
-                ])
-            if self.phase:
-                self._device_attrs_element.extend([
-                    "scalar_phase",
-                    "vector_phase",
-                ])
             for boundary_element in self.boundary_elements:
                 for arg_name in self._device_attrs_element:
                     arg_device = backend.allocate_to_device(
                         getattr(boundary_element, arg_name)
                     )
                     setattr(boundary_element, arg_name + "_device", arg_device)
+                scalar_value_device = {}
+                vector_value_device = {}
+                for physics_type in boundary_element.scalar_value:
+                    scalar_value_device.update({
+                        physics_type: backend.allocate_to_device(
+                            boundary_element.scalar_value[physics_type]
+                        )
+                    })
+                    vector_value_device.update({
+                        physics_type: backend.allocate_to_device(
+                            boundary_element.vector_value[physics_type]
+                        )
+                    })
+                    setattr(boundary_element, "scalar_value_device", scalar_value_device)
+                    setattr(boundary_element, "vector_value_device", vector_value_device)
             self._device_attrs = [
                 "x_periodic",
                 "y_periodic"
@@ -722,3 +665,32 @@ class Boundary:
                     f"{item:<30}: {var_names[item]}", mpi_rank, verbose=True
                 )
             print_log("\n", mpi_rank, verbose=True)
+
+
+SUPPORTED_BCS = {
+    "fluid": {
+        "bounce_back": {
+            "value": None,
+        },
+        "fixed_velocity": {
+            "value": ((tuple, list), 2)
+        },
+        "fixed_pressure": {
+            "value": ((int, float), 1)
+        },
+        "periodic": {
+            "value": None,
+        }
+    },
+    "phase": {
+        "bounce_back": {
+            "value": None,
+        },
+        "fixed_value": {
+            "value": ((int, float), 1)
+        },
+        "periodic": {
+            "value": None,
+        }
+    }
+}

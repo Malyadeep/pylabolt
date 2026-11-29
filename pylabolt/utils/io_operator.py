@@ -11,7 +11,7 @@ import pylabolt.parallel.gpu.io_operator_kernels as io_operator_kernels_gpu
 class InputOutputOperator:
     def __init__(
         self,
-        model,
+        solver_config,
         state,
         backend,
         comm,
@@ -23,19 +23,19 @@ class InputOutputOperator:
 
         """
         try:
-            print_log("-" * 80, state.domain.mpi_rank, verbose)
+            print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
             print_log("Setting up I/O operator...\n",
-                      state.domain.mpi_rank, verbose)
-            self.model = model
+                      state.proc_domain.mpi_rank, verbose)
+            self.solver_config = solver_config
             self.setup_write_fields(state)
             self.setup_write_histories(state)
             print_log("\nSetting up I/O operator done!",
-                      state.domain.mpi_rank, verbose)
-            print_log("-" * 80, state.domain.mpi_rank, verbose)
+                      state.proc_domain.mpi_rank, verbose)
+            print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
         except Exception as e:
-            print_log("-" * 80, state.domain.mpi_rank, verbose=True)
-            print_log("FATAL ERROR!", state.domain.mpi_rank, verbose=True)
-            print_log(str(e), state.domain.mpi_rank, verbose=True)
+            print_log("-" * 80, state.proc_domain.mpi_rank, verbose=True)
+            print_log("FATAL ERROR!", state.proc_domain.mpi_rank, verbose=True)
+            print_log(str(e), state.proc_domain.mpi_rank, verbose=True)
             comm.Abort()
 
     def setup_write_fields(
@@ -50,47 +50,61 @@ class InputOutputOperator:
         Returns:
 
         """
-        self.fields_list = self.model.save_fields
+        self.fields_dict = self.solver_config.save_fields
         self.fields_save = {}
+        self.fields_physics = {}
         self.fields_save_metadata = {}
-        for field_name in self.fields_list:
-            if not hasattr(state.fields, field_name):
+        for physics_type in self.fields_dict:
+            if not hasattr(state, physics_type):
                 raise ValueError(
-                    field_name + " is not a valid field for saving"
+                    physics_type + " is not a valid physics for the solver\n" +
+                    f"Available physics: {
+                        list(self.solver_config.physics.keys()) +
+                        ["geometry_state"]
+                    }"
+                    f" : Error in I/O operator"
                 )
-            field = getattr(state.fields, field_name)
-            if len(field.shape) == 1:
-                components = 1
-                field_save = np.zeros(
-                    state.domain.inner_size,
-                    dtype=field.dtype
-                )
-            else:
-                components = field.shape[1]
-                field_save = np.zeros(
-                    (state.domain.inner_size, components),
-                    dtype=field.dtype
-                )
+            physics_object = getattr(state, physics_type)
+            physics_dict = self.fields_dict[physics_type]
+            for field_name in physics_dict:
+                if not hasattr(physics_object.fields, field_name):
+                    raise ValueError(
+                        field_name + " is not a valid field for saving"
+                    )
+                field = getattr(physics_object.fields, field_name)
+                if len(field.shape) == 1:
+                    components = 1
+                    field_save = np.zeros(
+                        state.proc_domain.inner_size,
+                        dtype=field.dtype
+                    )
+                else:
+                    components = field.shape[1]
+                    field_save = np.zeros(
+                        (state.proc_domain.inner_size, components),
+                        dtype=field.dtype
+                    )
 
-            self.fields_save.update({field_name: field_save})
-            self.fields_save_metadata.update({
-                field_name: {
-                    "components": components,
-                    "dtype": str(field.dtype)
-                }
-            })
-        if state.domain.mpi_size == 1:
+                self.fields_save.update({field_name: field_save})
+                self.fields_physics.update({field_name: physics_type})
+                self.fields_save_metadata.update({
+                    field_name: {
+                        "components": components,
+                        "dtype": str(field.dtype)
+                    }
+                })
+        if state.proc_domain.mpi_size == 1:
             os.makedirs("output", exist_ok=True)
             os.makedirs("output/fields", exist_ok=True)
             self.field_save_path = "output/fields/"
-        elif state.domain.mpi_size > 1:
+        elif state.proc_domain.mpi_size > 1:
             os.makedirs("procs", exist_ok=True)
             os.makedirs(
-                "procs/proc_" + str(state.domain.mpi_rank),
+                "procs/proc_" + str(state.proc_domain.mpi_rank),
                 exist_ok=True
             )
             self.field_save_path = "procs/proc_" +\
-                str(state.domain.mpi_rank) + "/"
+                str(state.proc_domain.mpi_rank) + "/"
         self.dump_metadata(state)
 
     def dump_metadata(
@@ -108,7 +122,7 @@ class InputOutputOperator:
         self.global_metadata = {
             "pylabolt": {
                 "version": version("pylabolt"),
-                "solver": self.model.solver_name
+                "solver": self.solver_config.name
             },
             "control": {
                 "end_time": state.control.end_time,
@@ -124,33 +138,33 @@ class InputOutputOperator:
                 )
             },
             "decomposition": {
-                "nx": int(state.domain.no_of_procs_x),
-                "ny": int(state.domain.no_of_procs_y),
+                "nx": int(state.proc_domain.no_of_procs_x),
+                "ny": int(state.proc_domain.no_of_procs_y),
             },
             "fields_saved": self.fields_save_metadata
         }
-        if state.domain.mpi_rank == 0:
+        if state.proc_domain.mpi_rank == 0:
             with open("metadata.json", "w") as f:
                 json.dump(self.global_metadata, f, indent=4)
-        if state.domain.mpi_size > 1:
+        if state.proc_domain.mpi_size > 1:
             self.rank_metadata = {
-                "rank": int(state.domain.mpi_rank),
+                "rank": int(state.proc_domain.mpi_rank),
                 "processor_ij": (
-                    int(state.domain.i_proc),
-                    int(state.domain.j_proc)
+                    int(state.proc_domain.i_proc),
+                    int(state.proc_domain.j_proc)
                 ),
-                "domain_size": int(state.domain.inner_size),
+                "domain_size": int(state.proc_domain.inner_size),
                 "domain_shape": (
-                    int(state.domain.inner_shape[0]),
-                    int(state.domain.inner_shape[1])
+                    int(state.proc_domain.inner_shape[0]),
+                    int(state.proc_domain.inner_shape[1])
                 ),
                 "offset": (
-                    int(state.domain.offset[0]),
-                    int(state.domain.offset[1])
+                    int(state.proc_domain.offset[0]),
+                    int(state.proc_domain.offset[1])
                 )
             }
             with open(
-                "procs/proc_" + str(state.domain.mpi_rank) +
+                "procs/proc_" + str(state.proc_domain.mpi_rank) +
                 "/rank_metadata.json", "w"
             ) as f:
                 json.dump(self.rank_metadata, f, indent=4)
@@ -173,11 +187,12 @@ class InputOutputOperator:
         if time_step % state.control.save_interval != 0:
             return
         for item in self.fields_save:
+            physics_object = getattr(state, self.fields_physics[item])
             args = (
-                state.domain.inner_size,
-                state.domain.inner_shape,
-                state.domain.shape,
-                getattr(state.fields, item),
+                state.proc_domain.inner_size,
+                state.proc_domain.inner_shape,
+                state.proc_domain.shape,
+                getattr(physics_object.fields, item),
                 self.fields_save[item]
             )
             if self.fields_save_metadata[item]["components"] == 1:
@@ -208,11 +223,12 @@ class InputOutputOperator:
             return
         backend.synchronize()
         for item in self.fields_save_device:
+            physics_object = getattr(state, self.fields_physics[item])
             args = (
-                state.domain.inner_size_device,
-                state.domain.inner_shape_device,
-                state.domain.shape_device,
-                getattr(state.fields, item + "_device"),
+                state.proc_domain.inner_size_device,
+                state.proc_domain.inner_shape_device,
+                state.proc_domain.shape_device,
+                getattr(physics_object.fields, item + "_device"),
                 self.fields_save_device[item]
             )
             if self.fields_save_metadata[item]["components"] == 1:
@@ -250,7 +266,7 @@ class InputOutputOperator:
             return
         os.makedirs("output/histories", exist_ok=True)
         self.history_save_path = "output/histories/"
-        if state.obstacle.write_obstacle_data and state.domain.mpi_rank == 0:
+        if state.obstacle.write_obstacle_data and state.proc_domain.mpi_rank == 0:
             for obstacle in state.obstacle.obstacles:
                 with open(
                     self.history_save_path + obstacle.name + ".dat", "w"
@@ -275,7 +291,7 @@ class InputOutputOperator:
                         f"{'force_y':<30}"
                         f"{'torque':<30}\n"
                     )
-        if state.boundary.write_boundary_data and state.domain.mpi_rank == 0:
+        if state.boundary.write_boundary_data and state.proc_domain.mpi_rank == 0:
             for boundary_element in state.boundary.boundary_elements:
                 if not boundary_element.wall:
                     continue
@@ -310,7 +326,7 @@ class InputOutputOperator:
 
         """
         if (state.obstacle.write_obstacle_data and
-                state.domain.mpi_rank == 0 and
+                state.proc_domain.mpi_rank == 0 and
                 state.obstacle.write_interval is not None):
             if time_step % state.obstacle.write_interval == 0:
                 for itr, obstacle in enumerate(state.obstacle.obstacles):
@@ -342,7 +358,7 @@ class InputOutputOperator:
                             f"{obstacle.torque:<30.16e}\n"
                         )
         if (state.boundary.write_boundary_data and
-                state.domain.mpi_rank == 0 and
+                state.proc_domain.mpi_rank == 0 and
                 state.boundary.write_interval is not None):
             if time_step % state.boundary.write_interval == 0:
                 for boundary_element in state.boundary.boundary_elements:
@@ -373,7 +389,7 @@ class InputOutputOperator:
 
         """
         if (state.obstacle.write_obstacle_data and
-                state.domain.mpi_rank == 0 and
+                state.proc_domain.mpi_rank == 0 and
                 state.obstacle.write_interval is not None):
             if time_step % state.obstacle.write_interval == 0:
                 backend.synchronize()
@@ -417,7 +433,7 @@ class InputOutputOperator:
                             f"{obstacle.torque:<30.16e}\n"
                         )
         if (state.boundary.write_boundary_data and
-                state.domain.mpi_rank == 0 and
+                state.proc_domain.mpi_rank == 0 and
                 state.boundary.write_interval is not None):
             if time_step % state.boundary.write_interval == 0:
                 backend.synchronize()
@@ -455,9 +471,9 @@ class InputOutputOperator:
         if backend.backend_type == "cpu":
             for item in self.fields_save:
                 args = (
-                    state.domain.inner_size,
-                    state.domain.inner_shape,
-                    state.domain.shape,
+                    state.proc_domain.inner_size,
+                    state.proc_domain.inner_shape,
+                    state.proc_domain.shape,
                     getattr(state.fields, item),
                     self.fields_save[item]
                 )
@@ -470,9 +486,9 @@ class InputOutputOperator:
         elif backend.backend_type == "gpu":
             for item in self.fields_save:
                 args = (
-                    state.domain.inner_size_device,
-                    state.domain.inner_shape_device,
-                    state.domain.shape_device,
+                    state.proc_domain.inner_size_device,
+                    state.proc_domain.inner_shape_device,
+                    state.proc_domain.shape_device,
                     getattr(state.fields, item + "_device"),
                     self.fields_save_device[item]
                 )
@@ -498,7 +514,7 @@ class InputOutputOperator:
         }
 
         print_log("Compiled I/O operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
 
     def set_backend(
         self,
@@ -538,7 +554,7 @@ class InputOutputOperator:
                 })
 
         print_log("Backend set for I/O operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
 
     def verify_kernel_signatures(
         self,
@@ -568,4 +584,4 @@ class InputOutputOperator:
                 )
 
         print_log("Kernel signatures verified for I/O operator",
-                  state.domain.mpi_rank, verbose)
+                  state.proc_domain.mpi_rank, verbose)
