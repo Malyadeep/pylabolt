@@ -136,6 +136,7 @@ class State:
         self.control.set_backend(backend)
         self.mesh.set_backend(backend)
         self.lattice.set_backend(backend)
+        self.geometry.set_backend(backend)
         self.proc_domain.set_backend(backend)
         for physics_type in self.solver_config.physics:
             physics_state = getattr(self, physics_type)

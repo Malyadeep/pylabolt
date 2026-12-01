@@ -1,7 +1,7 @@
-from pylabolt.utils.helpers import print_log
-import pylabolt.parallel.cpu.compute_fields_kernels as\
+from pylabolt.utils.helpers import print_log, deep_getattr
+import pylabolt.compute_fields.compute_fields_kernels_cpu as\
     compute_fields_kernels_cpu
-import pylabolt.parallel.gpu.compute_fields_kernels as\
+import pylabolt.compute_fields.compute_fields_kernels_gpu as\
     compute_fields_kernels_gpu
 
 
@@ -99,37 +99,53 @@ class ComputeFieldsOperator:
                 backend.numba_stream
             ](*args)
 
-    def set_kernel_args(
+    def get_kernel_args(
         self,
         state,
         backend,
-        module,
-        kernel_name,
-        args_dict
+        physics_type,
+        field_pop,
+        moment_list,
+        moment_order,
+        force_field
     ):
-        """
-        Sets collision kernel and args based on configuration specified
-        Args:
+        
+        suffix = ""
+        if backend.backend_type == "gpu":
+            suffix = "_device"
 
-        Returns:
+        kernel_args = ()
+        for owner_name in CONST_MOMENT_ARGS[moment_order]:
+            owner = deep_getattr(state, owner_name)
+            owner_args = CONST_MOMENT_ARGS[moment_order][owner_name]
+            kernel_args += tuple(
+                getattr(owner, arg_name + suffix) for arg_name in owner_args
+            )
 
-        """
-        kernel = getattr(module, kernel_name)
-        args = ()
-        for key in args_dict:
-            args_list = args_dict[key]
-            attribute = getattr(state, key)
-            if backend.backend_type == "cpu":
-                key_args = tuple(
-                    getattr(attribute, item) for item in args_list
+        kernel_args += (deep_getattr(
+            state,
+            physics_type + ".fields." + moment_list[0] + suffix
+        ),)
+        if moment_order == 1:
+            if force_field is None:
+                raise ValueError(
+                    "For 1st moment compute force field is required\n"
+                    "Check compute_fields_config in solver CONFIG"
                 )
-            elif backend.backend_type == "gpu":
-                key_args = tuple(
-                    getattr(attribute, item + "_device")
-                    for item in args_list
-                )
-            args += key_args
-        return kernel, args
+            kernel_args += (deep_getattr(
+                state,
+                physics_type + ".fields." + moment_list[1] + suffix
+            ),)
+            kernel_args += (deep_getattr(
+                state,
+                physics_type + ".fields." + force_field + suffix
+            ),)
+        kernel_args += (deep_getattr(
+            state,
+            physics_type + ".fields." + field_pop + suffix
+        ),)
+
+        return kernel_args
 
     def set_backend(
         self,
@@ -151,30 +167,37 @@ class ComputeFieldsOperator:
             self.compute_fields = self.compute_fields_gpu
             compute_fields_kernels_module = compute_fields_kernels_gpu
 
-        self.compute_fields_config = self.model.compute_fields_config
-        # args = self.model.get_compute_fields_args()
-        self.compute_fields_type = self.compute_fields_config["type"]
-        self.moment_fields = self.compute_fields_config["moment_fields"]
-
-        self.compute_fields_kernels = {}
+        self.compute_fields_kernel = {}
         self.compute_fields_args = {}
-        args_container = ArgsContainer()
-        for moment_field in self.moment_fields:
-            args_dict = getattr(args_container, moment_field + "_args")
-            kernel_name = moment_field + "_compute_" + self.compute_fields_type
-            kernel, args = self.set_kernel_args(
-                state,
-                backend,
-                compute_fields_kernels_module,
-                kernel_name,
-                args_dict
-            )
-            self.compute_fields_kernels.update({
-                moment_field: kernel
-            })
-            self.compute_fields_args.update({
-                moment_field: args
-            })
+        for physics_type in self.solver_config.physics:
+            compute_fields_config =\
+                        self.solver_config.physics[physics_type]["compute_fields_config"]
+            compute_fields_type = compute_fields_config["type"]
+            self.compute_fields_kernel.update({physics_type: {}})
+            self.compute_fields_args.update({physics_type: {}})
+            moment_fields = compute_fields_config["moment_fields"]
+            force_field = compute_fields_config["force"]
+            for field_pop in moment_fields:
+                moment_list = moment_fields[field_pop]
+                for moment_order, field_name in enumerate(moment_list):
+                    self.compute_fields_kernel[physics_type].update({
+                        field_name: getattr(
+                            compute_fields_kernels_module,
+                            "moment_" + str(moment_order) + "_" + compute_fields_type
+                        )
+                    })
+                    kernel_args = self.get_kernel_args(
+                        state,
+                        backend,
+                        physics_type,
+                        field_pop,
+                        moment_list,
+                        moment_order,
+                        force_field
+                    )
+                    self.compute_fields_args[physics_type].update({
+                        field_name: kernel_args
+                    })
 
         print_log("Backend set for compute fields operator",
                   state.proc_domain.mpi_rank, verbose)
@@ -210,19 +233,16 @@ class ComputeFieldsOperator:
                   state.proc_domain.mpi_rank, verbose)
 
 
-class ArgsContainer:
-    def __init__(self):
-        self.density_args = {
-            "domain": ["size"],
-            "lattice": ["no_of_directions"],
-            "fields": ["solid", "ghost_node", "density", "pop_fluid_new"]
-        }
-        self.velocity_args = {
-            "control": ["float_min"],
-            "domain": ["size"],
-            "lattice": ["cx", "cy", "no_of_directions"],
-            "fields": [
-                "solid", "ghost_node", "density", "velocity",
-                "force_field", "pop_fluid_new"
-            ]
-        }
+CONST_MOMENT_ARGS = {
+    0: {
+        "proc_domain": ("size",),
+        "lattice": ("no_of_directions",),
+        "geometry.fields": ("solid", "ghost_node")
+    },
+    1: {
+        "control": ("float_min",),
+        "proc_domain": ("size",),
+        "lattice": ("cx", "cy", "no_of_directions",),
+        "geometry.fields": ("solid", "ghost_node")
+    }
+}

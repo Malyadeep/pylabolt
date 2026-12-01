@@ -2,10 +2,8 @@ import numpy as np
 from numba import cuda
 
 from pylabolt.utils.helpers import print_log
-import pylabolt.parallel.cpu.compute_residues_kernels as\
-    compute_residues_kernels_cpu
-import pylabolt.parallel.gpu.compute_residues_kernels as\
-    compute_residues_kernels_gpu
+import pylabolt.utils.residue.residue_kernels_cpu as residue_kernels_cpu
+import pylabolt.utils.residue.residue_kernels_gpu as residue_kernels_gpu
 
 
 class ResidueOperator:
@@ -49,6 +47,7 @@ class ResidueOperator:
 
         """
         self.fields_dict = self.solver_config.residue_fields
+        self.fields_list = []
         self.residues = {}
         self.fields_old = {}
         self.fields_physics = {}
@@ -75,6 +74,7 @@ class ResidueOperator:
                         getattr(physics_object.fields, field_name)
                     )
                 })
+                self.fields_list.append(field_name)
                 field_shape = self.fields_old[field_name].shape
                 if len(field_shape) == 1:
                     components = 1
@@ -350,19 +350,19 @@ class ResidueOperator:
         if backend.backend_type == "cpu":
             self.compute_residues = self.compute_residues_cpu
             self.compute_residues_kernel_scalar =\
-                compute_residues_kernels_cpu.compute_residue_scalar
+                residue_kernels_cpu.compute_residue_scalar
             self.compute_residues_kernel_vector =\
-                compute_residues_kernels_cpu.compute_residue_vector
+                residue_kernels_cpu.compute_residue_vector
         elif backend.backend_type == "gpu":
             self.compute_residues = self.compute_residues_gpu
             self.compute_residues_kernel_scalar =\
-                compute_residues_kernels_gpu.compute_residue_scalar
+                residue_kernels_gpu.compute_residue_scalar
             self.compute_residues_kernel_vector =\
-                compute_residues_kernels_gpu.compute_residue_vector
+                residue_kernels_gpu.compute_residue_vector
             self.reduce_residues_kernel_scalar =\
-                compute_residues_kernels_gpu.reduce_residue_scalar
+                residue_kernels_gpu.reduce_residue_scalar
             self.reduce_residues_kernel_vector =\
-                compute_residues_kernels_gpu.reduce_residue_vector
+                residue_kernels_gpu.reduce_residue_vector
             self.fields_old_device = {}
             self.partial_numerator_device = {}
             self.partial_denominator_device = {}
@@ -414,9 +414,9 @@ class ResidueOperator:
 
         """
         if backend.backend_type == "cpu":
-            compute_residues_kernels_module = compute_residues_kernels_cpu
+            compute_residues_kernels_module = residue_kernels_cpu
         elif backend.backend_type == "gpu":
-            compute_residues_kernels_module = compute_residues_kernels_gpu
+            compute_residues_kernels_module = residue_kernels_gpu
         for kernel_name in self.kernel_signatures:
             kernel = getattr(compute_residues_kernels_module, kernel_name)
             if (set(kernel.signatures) !=

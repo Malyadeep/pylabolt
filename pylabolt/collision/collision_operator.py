@@ -1,10 +1,10 @@
 import numpy as np
 
-from pylabolt.utils.helpers import print_log
-import pylabolt.parallel.cpu.collision_kernels as collision_kernels_cpu
-import pylabolt.parallel.cpu.equilibrium_kernels as equilibrium_kernels_cpu
-import pylabolt.parallel.gpu.collision_kernels as collision_kernels_gpu
-import pylabolt.parallel.gpu.equilibrium_kernels as equilibrium_kernels_gpu
+from pylabolt.utils.helpers import print_log, deep_getattr
+import pylabolt.collision.collision_kernels_cpu as collision_kernels_cpu
+import pylabolt.collision.equilibrium_kernels_cpu as equilibrium_kernels_cpu
+import pylabolt.collision.collision_kernels_gpu as collision_kernels_gpu
+import pylabolt.collision.equilibrium_kernels_gpu as equilibrium_kernels_gpu
 
 
 class CollisionOperator:
@@ -382,43 +382,58 @@ class CollisionOperator:
                     *self.initialize_pop_args_phase
                 )
 
-    def set_kernel_args(
+    def get_kernel_args(
         self,
         state,
         backend,
-        module,
-        kernel_name,
-        args_dict,
+        physics_type,
         collision=False
     ):
-        """
-        Sets collision kernel and args based on configuration specified
-        Args:
+        collision_config =\
+            self.solver_config.physics[physics_type]["collision_config"]
+        scalar_physics, scalar_field = collision_config["scalar"]
+        vector_physics, vector_field = collision_config["vector"]
+        force_physics, force_field = collision_config["force"]
+        pre_collision_pop = collision_config["pre_collision_pop"]
+        post_collision_pop = collision_config["post_collision_pop"]
+        suffix = ""
+        if backend.backend_type == "gpu":
+            suffix = "_device"
 
-        Returns:
+        kernel_args = ()
+        for owner_name in CONST_COLLISION_ARGS:
+            owner = deep_getattr(state, owner_name)
+            owner_args = CONST_COLLISION_ARGS[owner_name]
+            kernel_args += tuple(
+                getattr(owner, arg_name + suffix) for arg_name in owner_args
+            )
 
-        """
-        kernel = getattr(module, kernel_name)
-        args = ()
-        for key in args_dict:
-            args_list = args_dict[key]
-            attribute = getattr(state, key)
-            if backend.backend_type == "cpu":
-                key_args = tuple(
-                    getattr(attribute, item) for item in args_list
-                )
-            elif backend.backend_type == "gpu":
-                key_args = tuple(
-                    getattr(attribute, item + "_device")
-                    for item in args_list
-                )
-            args += key_args
+        kernel_args += (deep_getattr(
+            state,
+            scalar_physics + ".fields." + scalar_field + suffix
+        ),)
+        kernel_args += (deep_getattr(
+            state,
+            vector_physics + ".fields." + vector_field + suffix
+        ),)
         if collision:
-            if backend.backend_type == "cpu":
-                args += self.collision_params
-            elif backend.backend_type == "gpu":
-                args += self.collision_params_device
-        return kernel, args
+            kernel_args += (deep_getattr(
+                state,
+                force_physics + ".fields." + force_field + suffix
+            ),)
+        kernel_args += (deep_getattr(
+            state,
+            physics_type + ".fields." + post_collision_pop + suffix
+        ),)
+        kernel_args += (deep_getattr(
+            state,
+            physics_type + ".fields." + pre_collision_pop + suffix
+        ),)
+
+        if collision:
+            collision_params = getattr(self, "collision_params" + suffix)
+            kernel_args += collision_params[physics_type]
+        return kernel_args
 
     def set_backend(
         self,
@@ -441,93 +456,77 @@ class CollisionOperator:
             self.collide = self.collide_gpu
             collision_kernels_module = collision_kernels_gpu
             equilibrium_kernels_module = equilibrium_kernels_gpu
-            self._device_attrs = ["omega_fluid"]
-            for arg_name in self._device_attrs:
-                arg_device = backend.allocate_to_device(
-                    getattr(self, arg_name)
-                )
-                setattr(self, arg_name + "_device", arg_device)
-            self.collision_params_device = tuple([
-                self.omega_fluid_device
-            ])
+            self.omega_device = {}
+            self.collision_params_device = {}
+            for physics_type in self.solver_config.physics:
+                self.omega_device.update({
+                    physics_type: backend.allocate_to_device(
+                        self.omega[physics_type]
+                    )
+                })
+                params = []
+                for param in self.collision_params[physics_type]:
+                    params.append(backend.allocate_to_device(param))
+                self.collision_params_device.update({
+                    physics_type: tuple(params)
+                })
 
-        args = self.model.get_collision_args()
-
-        if state.fluid:
+        self.collision_kernel = {}
+        self.collision_args = {}
+        self.equilibrium_kernel = {}
+        self.initialize_kernel = {}
+        self.initialize_args = {}
+        for physics_type in self.solver_config.physics:
+            # Collision kernel
             kernel_name = (
-                self.collision_fluid + "_" +
-                self.equilibrium_fluid + "_" +
-                str(self.forcing_fluid)
+                self.collision_model["fluid"] + "_" +
+                self.equilibrium_model["fluid"] + "_" +
+                str(self.forcing_model["fluid"])
             )
-            self.collision_kernel_fluid, self.collision_args_fluid =\
-                self.set_kernel_args(
-                    state,
-                    backend,
-                    collision_kernels_module,
-                    kernel_name,
-                    args["collision"]["fluid"],
-                    collision=True
+            kernel_args = self.get_kernel_args(
+                state,
+                backend,
+                physics_type,
+                collision=True
+            )
+
+            self.collision_kernel.update({
+                physics_type: getattr(
+                    collision_kernels_module, kernel_name
                 )
+            })
+            self.collision_args.update({
+                physics_type: kernel_args
+            })
 
-            kernel_name = (
-                "equilibrium_" +
-                self.equilibrium_fluid
-            )
-            self.equilibrium_kernel_fluid = getattr(
-                equilibrium_kernels_module,
-                kernel_name
-            )
+            # Equilibrium kernel
+            self.equilibrium_kernel.update({
+                physics_type: getattr(
+                    equilibrium_kernels_module,
+                    "equilibrium_" + self.equilibrium_model[physics_type]
+                )
+            })
 
+            # Initialization kernel
             kernel_name = (
                 "initialize_pop_" +
-                self.equilibrium_fluid
+                self.equilibrium_model[physics_type]
             )
-            self.initialize_pop_kernel_fluid, self.initialize_pop_args_fluid =\
-                self.set_kernel_args(
-                    state,
-                    backend,
-                    equilibrium_kernels_module,
-                    kernel_name,
-                    args["initialization"]["fluid"]
-                )
-
-        if state.phase:
-            kernel_name = (
-                self.collision_phase + "_" +
-                self.equilibrium_phase + "_" +
-                str(self.forcing_phase)
-            )
-            self.collision_kernel_phase, self.collision_args_fluid =\
-                self.set_kernel_args(
-                    state,
-                    backend,
-                    collision_kernels_module,
-                    kernel_name,
-                    args["collision"]["phase"]
-                )
-            self.collision_args_phase += self.collision_params
-
-            kernel_name = (
-                "equilibrium_" +
-                self.equilibrium_phase
-            )
-            self.equilibrium_kernel_fluid = getattr(
-                equilibrium_kernels_module,
-                kernel_name
+            kernel_args = self.get_kernel_args(
+                state,
+                backend,
+                physics_type,
+                collision=False
             )
 
-            kernel_name = (
-                "initialize_pop_" +
-                self.equilibrium_phase
-            )
-            self.initialize_pop_kernel_phase, self.initialize_pop_args_phase =\
-                self.set_kernel_args(
-                    state,
-                    backend,
-                    equilibrium_kernels_module,
-                    kernel_name,
-                    args["initialization"]["phase"]
+            self.initialize_kernel.update({
+                physics_type: getattr(
+                    equilibrium_kernels_module, kernel_name
                 )
+            })
+            self.initialize_args.update({
+                physics_type: kernel_args
+            })
 
         print_log("Backend set for collision operator",
                   state.proc_domain.mpi_rank, verbose)
@@ -570,3 +569,11 @@ class CollisionOperator:
                 )
         print_log("Kernel signatures verified for collision operator",
                   state.proc_domain.mpi_rank, verbose)
+
+
+CONST_COLLISION_ARGS = {
+    "proc_domain": ("size",),
+    "lattice": ("cx", "cy", "weights", "no_of_directions",
+                "inv_cs_2", "inv_cs_4"),
+    "geometry.fields": ("solid", "ghost_node")
+}

@@ -2,7 +2,7 @@ import numpy as np
 import math
 from numba import cuda, int64
 
-from pylabolt.parallel.gpu.MPI_kernels import local_to_global
+from pylabolt.parallel.MPI.MPI_kernels_gpu import local_to_global
 from pylabolt.parallel.backend import REDUCE_BLOCK_SIZE
 
 # --------------------------------------------------------------------------#

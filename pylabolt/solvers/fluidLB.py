@@ -5,10 +5,10 @@ from pylabolt.utils.helpers import (
     print_log,
     SimulationStatusLogger
 )
-from pylabolt.utils.residues import ResidueOperator
-from pylabolt.utils.io_operator import InputOutputOperator
+from pylabolt.utils.residue.residue_operator import ResidueOperator
+from pylabolt.utils.io.io_operator import InputOutputOperator
 from pylabolt.parallel.backend import Backend
-from pylabolt.parallel.MPI_operator import MPIOperator
+from pylabolt.parallel.MPI.MPI_operator import MPIOperator
 from pylabolt.core.state import State
 from pylabolt.core.solver_config import SolverConfig
 from pylabolt.collision.collision_operator import CollisionOperator
@@ -47,14 +47,28 @@ CONFIG = {
                 "BGK",
                 "MRT"
             ),
+            "collision_config": {
+                "scalar": ("fluid", "density"),
+                "vector": ("fluid", "velocity"),
+                "force": ("fluid", "force_field_fluid"),
+                "pre_collision_pop": "pop_fluid_new",
+                "post_collision_pop": "pop_fluid",
+            },
             "streaming_type": "scalar_based",
+            "streaming_config": {
+                "scalar": "density",
+                "pre_streaming_pop": "pop_fluid",
+                "post_streaming_pop": "pop_fluid_new",
+            },
             "boundary_condition_type": "density_based",
             "compute_fields_config": {
                 "type": "density_based",
                 "moment_fields": {
-                    "density": ("pop_fluid_new", 0),
-                    "velocity": ("pop_fluid_new", 1)
-                }
+                    "pop_fluid_new": (
+                        "density", "velocity"
+                    )
+                },
+                "force": "force_field_fluid"
             },
         }
     },
@@ -149,14 +163,14 @@ class Solver:
 
         self.state.set_backend(self.backend)
         self.mpi_operator.set_backend(self.state, self.backend)
-        # self.collision_operator.set_backend(self.state, self.backend)
-        # self.force_operator.set_backend(self.state, self.backend)
-        # self.compute_fields_operator.set_backend(self.state, self.backend)
-        # self.streaming_operator.set_backend(self.state, self.backend)
+        self.collision_operator.set_backend(self.state, self.backend)
+        self.force_operator.set_backend(self.state, self.backend)
+        self.compute_fields_operator.set_backend(self.state, self.backend)
+        self.streaming_operator.set_backend(self.state, self.backend)
         # self.boundary_operator.set_backend(self.state, self.backend)
         # self.obstacle_operator.set_backend(self.state, self.backend)
-        # self.residue_operator.set_backend(self.state, self.backend)
-        # self.io_operator.set_backend(self.state, self.backend)
+        self.residue_operator.set_backend(self.state, self.backend)
+        self.io_operator.set_backend(self.state, self.backend)
 
         print_log("\nSetting simulation backend done!",
                   self.state.proc_domain.mpi_rank, verbose)

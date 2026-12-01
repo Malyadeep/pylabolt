@@ -1,8 +1,9 @@
-from numba import cuda
+import numba
+from numba import prange
 
 
-@cuda.jit
-def density_compute_density_based(
+@numba.njit(parallel=True, nogil=True)
+def moment_0_density_based(
     size,
     no_of_directions,
     solid,
@@ -18,8 +19,7 @@ def density_compute_density_based(
     Returns:
 
     """
-    ind = cuda.grid(1)
-    if ind < size:
+    for ind in prange(size):
         if not solid[ind] and not ghost_node[ind]:
             density_sum = 0.
             pop_local = pop_new[ind]
@@ -28,8 +28,8 @@ def density_compute_density_based(
             density[ind] = density_sum
 
 
-@cuda.jit
-def velocity_compute_density_based(
+@numba.njit(parallel=True, nogil=True)
+def moment_1_density_based(
     float_min,
     size,
     cx,
@@ -50,8 +50,7 @@ def velocity_compute_density_based(
     Returns:
 
     """
-    ind = cuda.grid(1)
-    if ind < size:
+    for ind in prange(size):
         if not solid[ind] and not ghost_node[ind]:
             velocity_x_sum = 0.
             velocity_y_sum = 0.

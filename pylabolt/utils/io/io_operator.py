@@ -4,8 +4,8 @@ import numpy as np
 from types import SimpleNamespace
 
 from pylabolt.utils.helpers import print_log
-import pylabolt.parallel.cpu.io_operator_kernels as io_operator_kernels_cpu
-import pylabolt.parallel.gpu.io_operator_kernels as io_operator_kernels_gpu
+import pylabolt.utils.io.io_kernels_cpu as io_operator_kernels_cpu
+import pylabolt.utils.io.io_kernels_gpu as io_operator_kernels_gpu
 
 
 class InputOutputOperator:

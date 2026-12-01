@@ -52,7 +52,9 @@ class SolverConfig:
                 "equilibrium_models",
                 "forcing_models",
                 "collision_models",
+                "collision_config",
                 "streaming_type",
+                "streaming_config",
                 "boundary_condition_type",
                 "compute_fields_config"
             ):
@@ -81,8 +83,16 @@ class SolverConfig:
                 current_physics["collision_models"],
                 physics_type
             )
+            self.validate_collision_config(
+                current_physics["collision_config"],
+                physics_type
+            )
             self.validate_streaming_type(
                 current_physics["streaming_type"],
+                physics_type
+            )
+            self.validate_streaming_config(
+                current_physics["streaming_config"],
                 physics_type
             )
             self.validate_boundary_condition_type(
@@ -181,6 +191,14 @@ class SolverConfig:
                 )
         self.physics[physics_type]["collision_models"] = collision_models
 
+    def validate_collision_config(
+        self,
+        collision_config,
+        physics_type
+    ):
+        # TODO: Write validation logic
+        self.physics[physics_type]["collision_config"] = collision_config
+
     def validate_streaming_type(
         self,
         streaming_type,
@@ -191,6 +209,14 @@ class SolverConfig:
                 streaming_type + " is not a supported streaming type"
             )
         self.physics[physics_type]["streaming_type"] = streaming_type
+
+    def validate_streaming_config(
+        self,
+        streaming_config,
+        physics_type
+    ):
+        # TODO: Write validation logic
+        self.physics[physics_type]["streaming_config"] = streaming_config
 
     def validate_boundary_condition_type(
         self,
@@ -210,35 +236,35 @@ class SolverConfig:
         compute_fields_config,
         physics_type
     ):
-        if not isinstance(compute_fields_config, dict):
-            raise ValueError(
-                "compute fields config in physics definition must be a dict"
-            )
-        for required_key in (
-            "type",
-            "moment_fields"
-        ):
-            if required_key not in compute_fields_config:
-                raise ValueError(
-                    required_key + " missing in compute_fields_config"
-                )
-        moment_fields_dict = compute_fields_config["moment_fields"]
-        for field in moment_fields_dict:
-            field_config = moment_fields_dict[field]
-            if not isinstance(field_config, tuple):
-                raise ValueError(
-                    "Each field config must be a tuple of the form:"
-                    " (distribution, moment)"
-                )
-            if field_config[0] not in self.fields_list:
-                raise ValueError(
-                    "Distribution whose moment must be taken"
-                    " does not exist in fields list"
-                )
-            if not (isinstance(field_config[1], int) and
-                    field_config[1] in (0, 1)):
-                raise ValueError(
-                    "moment in compute fields must be integer and 0 or 1"
-                )
+        # if not isinstance(compute_fields_config, dict):
+        #     raise ValueError(
+        #         "compute fields config in physics definition must be a dict"
+        #     )
+        # for required_key in (
+        #     "type",
+        #     "moment_fields"
+        # ):
+        #     if required_key not in compute_fields_config:
+        #         raise ValueError(
+        #             required_key + " missing in compute_fields_config"
+        #         )
+        # moment_fields_dict = compute_fields_config["moment_fields"]
+        # for field in moment_fields_dict:
+        #     field_config = moment_fields_dict[field]
+        #     if not isinstance(field_config, tuple):
+        #         raise ValueError(
+        #             "Each field config must be a tuple of the form:"
+        #             " (distribution, moment)"
+        #         )
+        #     if field_config[0] not in self.fields_list:
+        #         raise ValueError(
+        #             "Distribution whose moment must be taken"
+        #             " does not exist in fields list"
+        #         )
+        #     if not (isinstance(field_config[1], int) and
+        #             field_config[1] in (0, 1)):
+        #         raise ValueError(
+        #             "moment in compute fields must be integer and 0 or 1"
+        #         )
         self.physics[physics_type]["compute_fields_config"] =\
             compute_fields_config

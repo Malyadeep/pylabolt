@@ -13,8 +13,8 @@ def scalar_based_kernel(
     inv_cs_2,
     solid,
     ghost_node,
-    density,
     velocity,
+    density,
     pop,
     pop_new
 ):

@@ -57,39 +57,4 @@ class Geometry:
 
         """
         if backend.backend_type == "gpu":
-            self._device_attrs = [
-                "solid",
-                "solid_id",
-                "solid_boundary",
-                "fluid_boundary",
-                "ghost_node",
-                "periodic_boundary",
-                "surface_normals"
-            ]
-            if self.fluid:
-                self._device_attrs.extend([
-                    "velocity",
-                    "density",
-                    "pressure",
-                    "force_field",
-                    "pop_fluid",
-                    "pop_fluid_new"
-                ])
-            if self.phase:
-                self._device_attrs.extend([
-                    "phase_field",
-                    "grad_phase_field",
-                    "lap_phase_field",
-                    "surface_tension_force",
-                    "pressure_corr_force",
-                    "viscous_corr_force",
-                    "curvature",
-                    "phase_field_solid",
-                    "pop_phase",
-                    "pop_phase_new"
-                ])
-            for arg_name in self._device_attrs:
-                arg_device = backend.allocate_to_device(
-                    getattr(self, arg_name)
-                )
-                setattr(self, arg_name + "_device", arg_device)
+            self.fields.set_backend(backend)

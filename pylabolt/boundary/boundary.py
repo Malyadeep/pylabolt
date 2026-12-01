@@ -1,7 +1,7 @@
 import numpy as np
 
 from pylabolt.utils.helpers import print_log
-from pylabolt.parallel.cpu.MPI_kernels import global_to_local
+from pylabolt.parallel.MPI.MPI_kernels_cpu import global_to_local
 
 
 class BoundaryElement:

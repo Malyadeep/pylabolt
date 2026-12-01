@@ -2,12 +2,12 @@ import numpy as np
 from numba import cuda
 
 from pylabolt.utils.helpers import print_log
-import pylabolt.parallel.cpu.fluid_boundary_kernels as fluid_kernels_cpu
-import pylabolt.parallel.cpu.phase_boundary_kernels as phase_kernels_cpu
-import pylabolt.parallel.cpu.force_torque_kernels as force_torque_kernels_cpu
-import pylabolt.parallel.gpu.fluid_boundary_kernels as fluid_kernels_gpu
-import pylabolt.parallel.gpu.phase_boundary_kernels as phase_kernels_gpu
-import pylabolt.parallel.gpu.force_torque_kernels as force_torque_kernels_gpu
+import pylabolt.boundary.fluid_boundary_kernels_cpu as fluid_kernels_cpu
+import pylabolt.boundary.phase_boundary_kernels_cpu as phase_kernels_cpu
+import pylabolt.obstacle.force_torque_kernels_cpu as force_torque_kernels_cpu
+import pylabolt.boundary.fluid_boundary_kernels_gpu as fluid_kernels_gpu
+import pylabolt.boundary.phase_boundary_kernels_gpu as phase_kernels_gpu
+import pylabolt.obstacle.force_torque_kernels_gpu as force_torque_kernels_gpu
 
 
 class BoundaryOperator:

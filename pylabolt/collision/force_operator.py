@@ -1,8 +1,8 @@
 import numpy as np
 
 from pylabolt.utils.helpers import print_log
-import pylabolt.parallel.cpu.force_field_kernels as force_field_kernels_cpu
-import pylabolt.parallel.gpu.force_field_kernels as force_field_kernels_gpu
+import pylabolt.collision.force_field_kernels_cpu as force_field_kernels_cpu
+import pylabolt.collision.force_field_kernels_gpu as force_field_kernels_gpu
 
 
 class ForceOperator:
@@ -205,15 +205,12 @@ class ForceOperator:
 
             self.compute_gravity_force_args = (
                 getattr(state.proc_domain, "size" + suffix),
-                getattr(state.fields, "solid" + suffix),
-                getattr(state.fields, "ghost_node" + suffix),
-                getattr(state.fields, "density" + suffix),
-                getattr(state.fields, "force_field" + suffix),
+                getattr(state.geometry.fields, "solid" + suffix),
+                getattr(state.geometry.fields, "ghost_node" + suffix),
+                getattr(state.fluid.fields, "density" + suffix),
+                getattr(state.fluid.fields, "force_field_fluid" + suffix),
                 getattr(self, "gravity" + suffix)
             )
-
-        if state.phase:
-            pass
 
         print_log("Backend set for force operator",
                   state.proc_domain.mpi_rank, verbose)

@@ -2,8 +2,8 @@ import numpy as np
 from mpi4py import MPI
 
 from pylabolt.utils.helpers import print_log
-import pylabolt.parallel.cpu.MPI_kernels as MPI_kernels_cpu
-import pylabolt.parallel.gpu.MPI_kernels as MPI_kernels_gpu
+import pylabolt.parallel.MPI.MPI_kernels_cpu as MPI_kernels_cpu
+import pylabolt.parallel.MPI.MPI_kernels_gpu as MPI_kernels_gpu
 
 
 class HaloBuffer:

@@ -1,7 +1,7 @@
 import numpy as np
 
 from pylabolt.utils.helpers import print_log
-from pylabolt.parallel.cpu.obstacle_kernels import (
+from pylabolt.obstacle.obstacle_kernels_cpu import (
     construct_circle,
     construct_ellipse
 )

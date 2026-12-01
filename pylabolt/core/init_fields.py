@@ -1,6 +1,6 @@
 import numpy as np
 
-from pylabolt.parallel.cpu.MPI_kernels import local_to_global
+from pylabolt.parallel.MPI.MPI_kernels_cpu import local_to_global
 from pylabolt.utils.helpers import print_log
 
 
