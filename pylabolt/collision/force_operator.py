@@ -55,8 +55,8 @@ class ForceOperator:
         Returns:
 
         """
+        self.gravity = np.zeros(2, dtype=state.control.precision)
         if hasattr(state, "fluid"):
-            self.gravity = np.zeros(2, dtype=state.control.precision)
             if "gravity" not in self.forcing_dict:
                 return
             else:

@@ -20,6 +20,7 @@ class Geometry:
             "fluid_boundary": (bool, None),
             "ghost_node": (bool, None),
             "periodic_boundary": (bool, None),
+            "surface_normals": ("float", "dim")
         }
         self.fields = Fields(
             control,

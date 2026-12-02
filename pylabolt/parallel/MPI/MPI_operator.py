@@ -87,7 +87,7 @@ class MPIOperator:
             "fluid_boundary": "fluid_boundary"
         }
         bool_field_owner = {
-            "solid": "geometry_state"
+            "solid": "geometry"
         }
         self.bool_buffer = HaloBuffer(
             state,
@@ -104,7 +104,7 @@ class MPIOperator:
             "solid_id": "solid_id"
         }
         int_field_owner = {
-            "solid": "geometry_state"
+            "solid": "geometry"
         }
         self.int_buffer = HaloBuffer(
             state,

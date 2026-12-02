@@ -29,6 +29,9 @@ CONFIG = {
                 "density": ("float", None),
                 "pressure": ("float", None),
                 "force_field_fluid": ("float", "dim"),
+                # Populations must be named: pop_<physics>, pop_<physics>_new
+                # Example: for physics = fluid,
+                # populations: pop_fluid, pop_fluid_new
                 "pop_fluid": ("float", "lattice_directions"),
                 "pop_fluid_new": ("float", "lattice_directions"),
             },
@@ -64,9 +67,7 @@ CONFIG = {
             "compute_fields_config": {
                 "type": "density_based",
                 "moment_fields": {
-                    "pop_fluid_new": (
-                        "density", "velocity"
-                    )
+                    "pop_fluid_new": ("density", "velocity")
                 },
                 "force": "force_field_fluid"
             },
@@ -167,8 +168,8 @@ class Solver:
         self.force_operator.set_backend(self.state, self.backend)
         self.compute_fields_operator.set_backend(self.state, self.backend)
         self.streaming_operator.set_backend(self.state, self.backend)
-        # self.boundary_operator.set_backend(self.state, self.backend)
-        # self.obstacle_operator.set_backend(self.state, self.backend)
+        self.boundary_operator.set_backend(self.state, self.backend)
+        self.obstacle_operator.set_backend(self.state, self.backend)
         self.residue_operator.set_backend(self.state, self.backend)
         self.io_operator.set_backend(self.state, self.backend)
 

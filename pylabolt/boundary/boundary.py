@@ -330,7 +330,7 @@ class Boundary:
                     user_boundary_name
                 )
 
-        # ------- Validate fluid dict ------- #
+        # ------- Validate physics dict ------- #
         physics_configs = []
         for physics_type in solver_config.physics:
             if physics_type not in user_boundary_dict:
