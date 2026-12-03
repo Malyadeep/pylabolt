@@ -305,6 +305,11 @@ class Obstacle:
         Returns:
 
         """
+        for field_name in self.fields.fields_list:
+            field_device = backend.allocate_to_device(
+                getattr(self.fields, field_name)
+            )
+            setattr(self.fields, field_name + "_device", field_device)
         if self.no_of_obstacles > 0:
             self.obstacle_data = ObstacleData(self.obstacles)
             if backend.backend_type == "gpu":
@@ -319,11 +324,6 @@ class Obstacle:
                             arg_name + "_device",
                             arg_device
                         )
-                for field_name in self.fields.fields_list:
-                    field_device = backend.allocate_to_device(
-                        getattr(self.fields, field_name)
-                    )
-                    setattr(self.fields, field_name + "_device", field_device)
 
 
 class ObstacleData:

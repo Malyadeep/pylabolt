@@ -224,71 +224,40 @@ class CollisionOperator:
         """
         self.kernel_signatures = {}
 
-        if state.fluid:
-            compile_args = backend.make_compile_args(self.collision_args_fluid)
+        for physics_type in self.solver_config.physics:
+            self.kernel_signatures.update({physics_type: {}})
+            compile_args = backend.make_compile_args(
+                self.collision_args[physics_type]
+            )
             if backend.backend_type == "cpu":
-                self.collision_kernel_fluid(*compile_args)
+                self.collision_kernel[physics_type](*compile_args)
             elif backend.backend_type == "gpu":
-                self.collision_kernel_fluid[
+                self.collision_kernel[physics_type][
                     backend.blocks,
                     backend.threads_per_block,
                     backend.numba_stream
                 ](*compile_args)
 
             compile_args = backend.make_compile_args(
-                self.initialize_pop_args_fluid
+                self.initialize_args[physics_type]
             )
             if backend.backend_type == "cpu":
-                self.initialize_pop_kernel_fluid(*compile_args)
+                self.initialize_kernel[physics_type](*compile_args)
             elif backend.backend_type == "gpu":
-                self.initialize_pop_kernel_fluid[
+                self.initialize_kernel[physics_type][
                     backend.blocks,
                     backend.threads_per_block,
                     backend.numba_stream
                 ](*compile_args)
 
-            self.kernel_signatures.update({
+            self.kernel_signatures[physics_type].update({
                 "collision": {
-                    self.collision_kernel_fluid.__name__:
-                        set(self.collision_kernel_fluid.signatures)
+                    self.collision_kernel[physics_type].__name__:
+                        set(self.collision_kernel[physics_type].signatures)
                 },
                 "initialize": {
-                    self.initialize_pop_kernel_fluid.__name__:
-                        set(self.initialize_pop_kernel_fluid.signatures)
-                }
-            })
-
-        if state.phase:
-            compile_args = backend.make_compile_args(self.collision_args_phase)
-            if backend.backend_type == "cpu":
-                self.collision_kernel_phase(*compile_args)
-            elif backend.backend_type == "gpu":
-                self.collision_kernel_phase[
-                    backend.blocks,
-                    backend.threads_per_block,
-                    backend.numba_stream
-                ](*compile_args)
-
-            compile_args = backend.make_compile_args(
-                self.initialize_pop_args_phase
-            )
-            if backend.backend_type == "cpu":
-                self.initialize_pop_kernel_phase(*compile_args)
-            elif backend.backend_type == "gpu":
-                self.initialize_pop_kernel_phase[
-                    backend.blocks,
-                    backend.threads_per_block,
-                    backend.numba_stream
-                ](*compile_args)
-
-            self.kernel_signatures.update({
-                "collision": {
-                    self.collision_kernel_phase.__name__:
-                        set(self.collision_kernel_phase.signatures)
-                },
-                "initialize": {
-                    self.initialize_pop_kernel_phase.__name__:
-                        set(self.initialize_pop_kernel_phase.signatures)
+                    self.initialize_kernel[physics_type].__name__:
+                        set(self.initialize_kernel[physics_type].signatures)
                 }
             })
 
@@ -299,8 +268,7 @@ class CollisionOperator:
         self,
         state,
         backend,
-        fluid=False,
-        phase=False
+        physics=[]
     ):
         """
         Perform collision operation on CPU kernels
@@ -309,18 +277,16 @@ class CollisionOperator:
         Returns:
 
         """
-        if fluid:
-            self.collision_kernel_fluid(*self.collision_args_fluid)
-
-        if phase:
-            self.collision_kernel_phase(*self.collision_args_phase)
+        for physics_type in physics:
+            self.collision_kernel[physics_type](
+                *self.collision_args[physics_type]
+            )
 
     def collide_gpu(
         self,
         state,
         backend,
-        fluid=False,
-        phase=False
+        physics=()
     ):
         """
         Perform collision operation on GPU kernels
@@ -329,24 +295,18 @@ class CollisionOperator:
         Returns:
 
         """
-        if fluid:
-            self.collision_kernel_fluid[
+        for physics_type in physics:
+            self.collision_kernel[physics_type][
                 backend.blocks,
                 backend.threads_per_block,
                 backend.numba_stream
-            ](*self.collision_args_fluid)
-
-        if phase:
-            self.collision_kernel_phase[
-                backend.blocks,
-                backend.threads_per_block,
-                backend.numba_stream
-            ](*self.collision_args_phase)
+            ](*self.collision_args[physics_type])
 
     def initialize_pop(
         self,
         state,
-        backend
+        backend,
+        physics=()
     ):
         """
         Initialize populations to their equilibrium values
@@ -356,30 +316,18 @@ class CollisionOperator:
 
         """
         if backend.backend_type == "cpu":
-            if state.fluid:
-                self.initialize_pop_kernel_fluid(
-                    *self.initialize_pop_args_fluid
-                )
-            if state.phase:
-                self.initialize_pop_kernel_phase(
-                    *self.initialize_pop_args_phase
+            for physics_type in physics:
+                self.initialize_kernel[physics_type](
+                    *self.initialize_args[physics_type]
                 )
         elif backend.backend_type == "gpu":
-            if state.fluid:
-                self.initialize_pop_kernel_fluid[
+            for physics_type in physics:
+                self.initialize_kernel[physics_type][
                     backend.blocks,
                     backend.threads_per_block,
                     backend.numba_stream
                 ](
-                    *self.initialize_pop_args_fluid
-                )
-            if state.phase:
-                self.initialize_pop_kernel_phase[
-                    backend.blocks,
-                    backend.threads_per_block,
-                    backend.numba_stream
-                ](
-                    *self.initialize_pop_args_phase
+                    *self.initialize_args[physics_type]
                 )
 
     def get_kernel_args(
@@ -551,22 +499,25 @@ class CollisionOperator:
         elif backend.backend_type == "gpu":
             collision_kernels_module = collision_kernels_gpu
             equilibrium_kernels_module = equilibrium_kernels_gpu
-        for kernel_name in self.kernel_signatures["collision"]:
-            kernel = getattr(collision_kernels_module, kernel_name)
-            if (set(kernel.signatures) !=
-                    self.kernel_signatures["collision"][kernel_name]):
-                raise RuntimeError(
-                    f"Developer error! {kernel_name} in"
-                    f" collision operator compiled a new signature!"
-                )
-        for kernel_name in self.kernel_signatures["initialize"]:
-            kernel = getattr(equilibrium_kernels_module, kernel_name)
-            if (set(kernel.signatures) !=
-                    self.kernel_signatures["initialize"][kernel_name]):
-                raise RuntimeError(
-                    f"Developer error! {kernel_name} in"
-                    f" collision operator compiled a new signature!"
-                )
+        for physics_type in self.solver_config.physics:
+            for kernel_name in self.kernel_signatures[physics_type]["collision"]:
+                kernel = getattr(collision_kernels_module, kernel_name)
+                if (set(kernel.signatures) !=
+                        self.kernel_signatures[physics_type]
+                        ["collision"][kernel_name]):
+                    raise RuntimeError(
+                        f"Developer error! {kernel_name} in"
+                        f" collision operator compiled a new signature!"
+                    )
+            for kernel_name in self.kernel_signatures[physics_type]["initialize"]:
+                kernel = getattr(equilibrium_kernels_module, kernel_name)
+                if (set(kernel.signatures) !=
+                        self.kernel_signatures[physics_type]
+                        ["initialize"][kernel_name]):
+                    raise RuntimeError(
+                        f"Developer error! {kernel_name} in"
+                        f" collision operator compiled a new signature!"
+                    )
         print_log("Kernel signatures verified for collision operator",
                   state.proc_domain.mpi_rank, verbose)
 

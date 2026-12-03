@@ -1,7 +1,7 @@
 import numpy as np
 from numba import cuda
 
-from pylabolt.utils.helpers import print_log, deep_getattr
+from pylabolt.utils.helpers import deep_getattr
 import pylabolt.obstacle.refill.kernels_cpu as kernels_cpu
 import pylabolt.obstacle.refill.kernels_gpu as kernels_gpu
 
@@ -34,21 +34,6 @@ class RefillOperator:
             *self.snapshot_fields_args
         )
 
-    def refill_nodes_cpu(
-        self,
-        state,
-        backend
-    ):
-        """
-        Refill newly created fluid/solid nodes
-        Backend: CPU
-        Args:
-
-        Returns:
-
-        """
-        self.refill_nodes_kernel(*self.refill_nodes_args)
-
     def snapshot_fields_gpu(
         self,
         backend
@@ -68,6 +53,21 @@ class RefillOperator:
         ](
             *self.snapshot_fields_args
         )
+
+    def refill_nodes_cpu(
+        self,
+        state,
+        backend
+    ):
+        """
+        Refill newly created fluid/solid nodes
+        Backend: CPU
+        Args:
+
+        Returns:
+
+        """
+        self.refill_nodes_kernel(*self.refill_nodes_args)
 
     def refill_nodes_gpu(
         self,
@@ -104,7 +104,6 @@ class RefillOperator:
         self.kernel_signatures = {}
 
         if not state.obstacle.all_obstacles_static:
-            self.kernel_signatures.update({"obstacle_kernels": {}})
             if backend.backend_type == "cpu":
                 # ------- Snapshot fields kernel ------- #
                 compile_args = backend.make_compile_args(
@@ -113,7 +112,7 @@ class RefillOperator:
                 self.snapshot_fields_kernel(
                     *compile_args
                 )
-                self.kernel_signatures["obstacle_kernels"].update({
+                self.kernel_signatures.update({
                     self.snapshot_fields_kernel.__name__:
                         set(self.snapshot_fields_kernel.signatures)
                 })
@@ -125,7 +124,7 @@ class RefillOperator:
                 self.refill_nodes_kernel(
                     *compile_args
                 )
-                self.kernel_signatures["obstacle_kernels"].update({
+                self.kernel_signatures.update({
                     self.refill_nodes_kernel.__name__:
                         set(self.refill_nodes_kernel.signatures)
                 })
@@ -142,7 +141,7 @@ class RefillOperator:
                 ](
                     *compile_args
                 )
-                self.kernel_signatures["obstacle_kernels"].update({
+                self.kernel_signatures.update({
                     self.snapshot_fields_kernel.__name__:
                         set(self.snapshot_fields_kernel.signatures)
                 })
@@ -158,7 +157,7 @@ class RefillOperator:
                 ](
                     *compile_args
                 )
-                self.kernel_signatures["obstacle_kernels"].update({
+                self.kernel_signatures.update({
                     self.refill_nodes_kernel.__name__:
                         set(self.refill_nodes_kernel.signatures)
                 })
@@ -214,7 +213,8 @@ class RefillOperator:
                     }
                 }
 
-                self.snapshot_fields_kernel = kernels_module.snapshot_single_phase
+                self.snapshot_fields_kernel =\
+                    kernels_module.snapshot_single_phase
                 self.snapshot_fields_list.extend([
                     "fluid.fields.density",
                     "fluid.fields.pop_fluid_new"
@@ -236,7 +236,8 @@ class RefillOperator:
                 self.snapshot_fields_args = (
                     state.proc_domain.size,
                     state.lattice.no_of_directions,
-                    getattr(state.geometry.fields, "surface_normals" + arg_suffix)
+                    getattr(state.geometry.fields,
+                            "surface_normals" + arg_suffix)
                 )
                 for field_name in self.snapshot_fields_list:
                     self.snapshot_fields_args += tuple(
@@ -247,7 +248,8 @@ class RefillOperator:
                         [self.snapshot_fields_dict[field_name]]
                     )
 
-                self.refill_nodes_kernel = kernels_module.refill_nodes_single_phase
+                self.refill_nodes_kernel =\
+                    kernels_module.refill_nodes_single_phase
                 self.refill_nodes_args = (
                     getattr(state.control, "float_min" + arg_suffix),
                     getattr(state.proc_domain, "size" + arg_suffix),
@@ -260,7 +262,8 @@ class RefillOperator:
                     getattr(state.lattice, "inv_cs_4" + arg_suffix),
                     getattr(state.geometry.fields, "ghost_node" + arg_suffix),
                     getattr(state.geometry.fields, "solid" + arg_suffix),
-                    getattr(state.obstacle.fields, "solid_velocity" + arg_suffix),
+                    getattr(state.obstacle.fields,
+                            "solid_velocity" + arg_suffix),
                     getattr(state.fluid.fields, "velocity" + arg_suffix),
                     getattr(state.fluid.fields, "density" + arg_suffix),
                     getattr(state.fluid.fields, "pop_fluid_new" + arg_suffix),
@@ -289,15 +292,13 @@ class RefillOperator:
             kernels_module = kernels_gpu
 
         if not state.obstacle.all_obstacles_static:
-            for kernel_name in self.kernel_signatures["obstacle_kernels"]:
+            for kernel_name in self.kernel_signatures:
                 kernel = getattr(kernels_module, kernel_name)
                 if (set(kernel.signatures) !=
-                        self.kernel_signatures["obstacle_kernels"]
+                        self.kernel_signatures
                         [kernel_name]):
                     raise RuntimeError(
                         f"Developer error! {kernel_name}: in"
-                        f" obstacle operator compiled a new signature!"
+                        f" obstacle_operator.refill_operator"
+                        f" compiled a new signature!"
                     )
-
-        print_log("Kernel signatures verified for obstacle operator",
-                  state.proc_domain.mpi_rank, verbose)

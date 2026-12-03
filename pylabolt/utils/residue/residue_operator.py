@@ -101,11 +101,12 @@ class ResidueOperator:
         """
         if backend.backend_type == "cpu":
             for item in self.fields_list:
+                physics_object = getattr(state, self.fields_physics[item])
                 args = (
                     state.proc_domain.size,
-                    state.fields.solid,
-                    state.fields.ghost_node,
-                    getattr(state.fields, item),
+                    state.geometry.fields.solid,
+                    state.geometry.fields.ghost_node,
+                    getattr(physics_object.fields, item),
                     self.fields_old[item],
                 )
                 compile_args = backend.make_compile_args(args)
@@ -123,11 +124,12 @@ class ResidueOperator:
 
         elif backend.backend_type == "gpu":
             for item in self.fields_list:
+                physics_object = getattr(state, self.fields_physics[item])
                 args = (
                     state.proc_domain.size_device,
-                    state.fields.solid_device,
-                    state.fields.ghost_node_device,
-                    getattr(state.fields, item + "_device"),
+                    state.geometry.fields.solid_device,
+                    state.geometry.fields.ghost_node_device,
+                    getattr(physics_object.fields, item + "_device"),
                     self.fields_old_device[item]
                 )
                 compile_args = backend.make_compile_args(args)
@@ -206,8 +208,8 @@ class ResidueOperator:
             physics_object = getattr(state, self.fields_physics[item])
             args = (
                 state.proc_domain.size,
-                state.fields.solid,
-                state.fields.ghost_node,
+                state.geometry.fields.solid,
+                state.geometry.fields.ghost_node,
                 getattr(physics_object.fields, item),
                 self.fields_old[item]
             )
@@ -260,8 +262,8 @@ class ResidueOperator:
             physics_object = getattr(state, self.fields_physics[item])
             args = (
                 state.proc_domain.size_device,
-                state.fields.solid_device,
-                state.fields.ghost_node_device,
+                state.geometry.fields.solid_device,
+                state.geometry.fields.ghost_node_device,
                 getattr(physics_object.fields, item + "_device"),
                 self.fields_old_device[item],
                 self.partial_numerator_device[item],

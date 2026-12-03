@@ -113,7 +113,7 @@ class ForceOperator:
         """
         self.kernel_signatures = {}
 
-        if state.fluid:
+        if hasattr(state, "fluid"):
             compile_args = backend.make_compile_args(
                 self.compute_gravity_force_args
             )
@@ -131,7 +131,7 @@ class ForceOperator:
                     set(self.compute_gravity_force.signatures)
             })
 
-        if state.phase:
+        if hasattr(state, "phase"):
             pass
 
         print_log("Compiled force operator",

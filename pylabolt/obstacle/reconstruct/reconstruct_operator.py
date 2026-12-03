@@ -46,6 +46,42 @@ class ReconstructOperator:
                     obs_no
                 )
 
+    def reconstruct_obstacles_gpu(
+        self,
+        state,
+        backend
+    ):
+        """
+        Reconstruct moving obstacles
+        Backend: GPU
+        Args:
+
+        Returns:
+
+        """
+        for obs_no, current_obstacle in enumerate(state.obstacle.obstacles):
+            if current_obstacle.static:
+                continue
+
+            if current_obstacle.type == "circle":
+                kernels_gpu.construct_circle[
+                    backend.blocks,
+                    backend.threads_per_block,
+                    backend.numba_stream
+                ](
+                    *self.reconstruct_obstacles_args[obs_no],
+                    obs_no
+                )
+            elif current_obstacle.type == "ellipse":
+                kernels_gpu.construct_ellipse[
+                    backend.blocks,
+                    backend.threads_per_block,
+                    backend.numba_stream
+                ](
+                    *self.reconstruct_obstacles_args[obs_no],
+                    obs_no
+                )
+
     def find_obstacle_boundary_nodes_cpu(
         self,
         state,
@@ -88,71 +124,6 @@ class ReconstructOperator:
                 state.proc_domain.mpi_rank, verbose=True
             )
             mpi_operator.comm.Abort()
-
-    def find_obstacle_normals_cpu(
-        self,
-        state,
-        backend,
-        initialize=False
-    ):
-        """
-        Compute obstacle normals on both fluid and solid boundary
-        Backend: CPU
-        Args:
-
-        Returns:
-
-        """
-        for obs_no, current_obstacle in enumerate(state.obstacle.obstacles):
-            if not initialize and current_obstacle.static:
-                continue
-
-            if current_obstacle.type == "circle":
-                kernels_cpu.compute_normals_circle(
-                    *self.compute_normals_args[obs_no],
-                    obs_no
-                )
-            elif current_obstacle.type == "ellipse":
-                kernels_cpu.compute_normals_ellipse(
-                    *self.compute_normals_args[obs_no],
-                    obs_no
-                )
-
-    def reconstruct_obstacles_gpu(
-        self,
-        state,
-        backend
-    ):
-        """
-        Reconstruct moving obstacles
-        Backend: GPU
-        Args:
-
-        Returns:
-
-        """
-        for obs_no, current_obstacle in enumerate(state.obstacle.obstacles):
-            if current_obstacle.static:
-                continue
-
-            if current_obstacle.type == "circle":
-                kernels_gpu.construct_circle[
-                    backend.blocks,
-                    backend.threads_per_block,
-                    backend.numba_stream
-                ](
-                    *self.reconstruct_obstacles_args[obs_no],
-                    obs_no
-                )
-            elif current_obstacle.type == "ellipse":
-                kernels_gpu.construct_ellipse[
-                    backend.blocks,
-                    backend.threads_per_block,
-                    backend.numba_stream
-                ](
-                    *self.reconstruct_obstacles_args[obs_no],
-                    obs_no
-                )
 
     def find_obstacle_boundary_nodes_gpu(
         self,
@@ -202,6 +173,35 @@ class ReconstructOperator:
                 break
 
             partial_size = blocks
+
+    def find_obstacle_normals_cpu(
+        self,
+        state,
+        backend,
+        initialize=False
+    ):
+        """
+        Compute obstacle normals on both fluid and solid boundary
+        Backend: CPU
+        Args:
+
+        Returns:
+
+        """
+        for obs_no, current_obstacle in enumerate(state.obstacle.obstacles):
+            if not initialize and current_obstacle.static:
+                continue
+
+            if current_obstacle.type == "circle":
+                kernels_cpu.compute_normals_circle(
+                    *self.compute_normals_args[obs_no],
+                    obs_no
+                )
+            elif current_obstacle.type == "ellipse":
+                kernels_cpu.compute_normals_ellipse(
+                    *self.compute_normals_args[obs_no],
+                    obs_no
+                )
 
     def find_obstacle_normals_gpu(
         self,
@@ -256,7 +256,6 @@ class ReconstructOperator:
         self.kernel_signatures = {}
 
         if not state.obstacle.all_obstacles_static:
-            self.kernel_signatures.update({"obstacle_kernels": {}})
             if backend.backend_type == "cpu":
                 # ------- Compile obstacle reconstruction kernel ------- #
                 for obs_no in range(state.obstacle.no_of_obstacles):
@@ -271,7 +270,7 @@ class ReconstructOperator:
                             *compile_args,
                             obs_no
                         )
-                        self.kernel_signatures["obstacle_kernels"].update({
+                        self.kernel_signatures.update({
                             kernels_cpu.construct_circle.__name__:
                                 set(kernels_cpu.construct_circle.
                                     signatures)
@@ -281,7 +280,7 @@ class ReconstructOperator:
                             *compile_args,
                             obs_no
                         )
-                        self.kernel_signatures["obstacle_kernels"].update({
+                        self.kernel_signatures.update({
                             kernels_cpu.construct_ellipse.__name__:
                                 set(kernels_cpu.construct_ellipse.
                                     signatures)
@@ -294,7 +293,7 @@ class ReconstructOperator:
                 kernels_cpu.compute_obstacle_boundary(
                     *compile_args
                 )
-                self.kernel_signatures["obstacle_kernels"].update({
+                self.kernel_signatures.update({
                     kernels_cpu.compute_obstacle_boundary.__name__:
                         set(kernels_cpu.compute_obstacle_boundary.
                             signatures)
@@ -305,7 +304,7 @@ class ReconstructOperator:
                 _ = kernels_cpu.check_fluid_boundary_overlap(
                     *compile_args
                 )
-                self.kernel_signatures["obstacle_kernels"].update({
+                self.kernel_signatures.update({
                     kernels_cpu.check_fluid_boundary_overlap.__name__:
                         set(kernels_cpu.check_fluid_boundary_overlap.
                             signatures)
@@ -322,7 +321,7 @@ class ReconstructOperator:
                             *compile_args,
                             obs_no
                         )
-                        self.kernel_signatures["obstacle_kernels"].update({
+                        self.kernel_signatures.update({
                             kernels_cpu.compute_normals_circle
                             .__name__: set(
                                 kernels_cpu.compute_normals_circle.
@@ -334,7 +333,7 @@ class ReconstructOperator:
                             *compile_args,
                             obs_no
                         )
-                        self.kernel_signatures["obstacle_kernels"].update({
+                        self.kernel_signatures.update({
                             kernels_cpu.compute_normals_ellipse
                             .__name__: set(
                                 kernels_cpu.compute_normals_ellipse.
@@ -360,7 +359,7 @@ class ReconstructOperator:
                             *compile_args,
                             obs_no
                         )
-                        self.kernel_signatures["obstacle_kernels"].update({
+                        self.kernel_signatures.update({
                             kernels_gpu.construct_circle.__name__:
                                 set(kernels_gpu.construct_circle.
                                     signatures)
@@ -374,7 +373,7 @@ class ReconstructOperator:
                             *compile_args,
                             obs_no
                         )
-                        self.kernel_signatures["obstacle_kernels"].update({
+                        self.kernel_signatures.update({
                             kernels_gpu.construct_ellipse.__name__:
                                 set(kernels_gpu.construct_ellipse.
                                     signatures)
@@ -391,7 +390,7 @@ class ReconstructOperator:
                 ](
                     *compile_args
                 )
-                self.kernel_signatures["obstacle_kernels"].update({
+                self.kernel_signatures.update({
                     kernels_gpu.compute_obstacle_boundary.__name__:
                         set(kernels_gpu.compute_obstacle_boundary.
                             signatures)
@@ -407,7 +406,7 @@ class ReconstructOperator:
                     *compile_args,
                     self.partial_fluid_boundary_overlap_device
                 )
-                self.kernel_signatures["obstacle_kernels"].update({
+                self.kernel_signatures.update({
                     kernels_gpu.check_fluid_boundary_overlap.__name__:
                         set(kernels_gpu.check_fluid_boundary_overlap.
                             signatures)
@@ -423,7 +422,7 @@ class ReconstructOperator:
                         self.local_count_fluid_boundary_overlap_device
                     )
                 )
-                self.kernel_signatures["obstacle_kernels"].update({
+                self.kernel_signatures.update({
                     kernels_gpu.reduce_fluid_boundary_overlap.
                     __name__: set(
                         kernels_gpu.reduce_fluid_boundary_overlap.
@@ -446,7 +445,7 @@ class ReconstructOperator:
                             *compile_args,
                             obs_no
                         )
-                        self.kernel_signatures["obstacle_kernels"].update({
+                        self.kernel_signatures.update({
                             kernels_gpu.compute_normals_circle
                             .__name__: set(
                                 kernels_gpu.compute_normals_circle.
@@ -462,29 +461,13 @@ class ReconstructOperator:
                             *compile_args,
                             obs_no
                         )
-                        self.kernel_signatures["obstacle_kernels"].update({
+                        self.kernel_signatures.update({
                             kernels_gpu.compute_normals_ellipse
                             .__name__: set(
                                 kernels_gpu.compute_normals_ellipse.
                                 signatures
                             )
                         })
-
-                # ------- Refill nodes kernel ------- #
-                compile_args = backend.make_compile_args(
-                    self.refill_nodes_args
-                )
-                self.refill_nodes_kernel[
-                    backend.blocks,
-                    backend.threads_per_block,
-                    backend.numba_stream
-                ](
-                    *compile_args
-                )
-                self.kernel_signatures["obstacle_kernels"].update({
-                    self.refill_nodes_kernel.__name__:
-                        set(self.refill_nodes_kernel.signatures)
-                })
 
     def set_backend(
         self,
@@ -685,15 +668,12 @@ class ReconstructOperator:
             kernels_module = kernels_gpu
 
         if not state.obstacle.all_obstacles_static:
-            for kernel_name in self.kernel_signatures["obstacle_kernels"]:
+            for kernel_name in self.kernel_signatures:
                 kernel = getattr(kernels_module, kernel_name)
                 if (set(kernel.signatures) !=
-                        self.kernel_signatures["obstacle_kernels"]
-                        [kernel_name]):
+                        self.kernel_signatures[kernel_name]):
                     raise RuntimeError(
                         f"Developer error! {kernel_name}: in"
-                        f" obstacle operator compiled a new signature!"
+                        f" obstacle_operator.reconstruct_operator"
+                        f" compiled a new signature!"
                     )
-
-        print_log("Kernel signatures verified for obstacle operator",
-                  state.proc_domain.mpi_rank, verbose)

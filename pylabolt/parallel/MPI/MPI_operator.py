@@ -1,7 +1,7 @@
 import numpy as np
 from mpi4py import MPI
 
-from pylabolt.utils.helpers import print_log
+from pylabolt.utils.helpers import print_log, deep_getattr
 import pylabolt.parallel.MPI.MPI_kernels_cpu as MPI_kernels_cpu
 import pylabolt.parallel.MPI.MPI_kernels_gpu as MPI_kernels_gpu
 
@@ -87,7 +87,9 @@ class MPIOperator:
             "fluid_boundary": "fluid_boundary"
         }
         bool_field_owner = {
-            "solid": "geometry"
+            "solid": "geometry.fields",
+            "solid_boundary": "geometry.fields",
+            "fluid_boundary": "geometry.fields"
         }
         self.bool_buffer = HaloBuffer(
             state,
@@ -104,7 +106,7 @@ class MPIOperator:
             "solid_id": "solid_id"
         }
         int_field_owner = {
-            "solid": "geometry"
+            "solid_id": "geometry.fields"
         }
         self.int_buffer = HaloBuffer(
             state,
@@ -136,13 +138,15 @@ class MPIOperator:
                     float_field_aliases.update({
                         field_name: field_alias
                     })
-                    float_field_owner.update({field_name: physics_type})
+                    float_field_owner.update({
+                        field_name: physics_type + ".fields"
+                    })
 
         for field_alias in state.obstacle.fields.fields_list:
-            field = getattr(state.obstacle.fields, field_alias)
+            field = deep_getattr(state.obstacle.fields, field_alias)
             float_field_dict.update({field_alias: len(field.shape)})
             float_field_aliases.update({field_alias: field_alias})
-            float_field_owner.update({field_alias: "obstacle"})
+            float_field_owner.update({field_alias: "obstacle.fields"})
 
         # Example of float_field_dict and float_field_aliases
         #
@@ -346,10 +350,10 @@ class MPIOperator:
                 buffer_alias = buffer_object.aliases[field_name]
                 layout_start, layout_end = \
                     buffer_object.layout[buffer_alias]
-                owner_object = getattr(
+                owner_object = deep_getattr(
                     state, buffer_object.owner[buffer_alias]
                 )
-                field_to_copy = getattr(owner_object, field_name)
+                field_to_copy = deep_getattr(owner_object, field_name)
                 send_copy_y = MPI_kernels_cpu.send_copy_y_scalar
                 if (layout_end - layout_start) > 1:
                     send_copy_y = MPI_kernels_cpu.send_copy_y_vector
@@ -375,10 +379,10 @@ class MPIOperator:
                 buffer_alias = buffer_object.aliases[field_name]
                 layout_start, layout_end = \
                     buffer_object.layout[buffer_alias]
-                owner_object = getattr(
+                owner_object = deep_getattr(
                     state, buffer_object.owner[buffer_alias]
                 )
-                field_to_copy = getattr(owner_object, field_name)
+                field_to_copy = deep_getattr(owner_object, field_name)
                 recv_copy_y = MPI_kernels_cpu.recv_copy_y_scalar
                 if (layout_end - layout_start) > 1:
                     recv_copy_y = MPI_kernels_cpu.recv_copy_y_vector
@@ -413,10 +417,10 @@ class MPIOperator:
                 buffer_alias = buffer_object.aliases[field_name]
                 layout_start, layout_end = \
                     buffer_object.layout[buffer_alias]
-                owner_object = getattr(
+                owner_object = deep_getattr(
                     state, buffer_object.owner[buffer_alias]
                 )
-                field_to_copy = getattr(owner_object, field_name)
+                field_to_copy = deep_getattr(owner_object, field_name)
                 send_copy_y = MPI_kernels_cpu.send_copy_y_scalar
                 if (layout_end - layout_start) > 1:
                     send_copy_y = MPI_kernels_cpu.send_copy_y_vector
@@ -442,10 +446,10 @@ class MPIOperator:
                 buffer_alias = buffer_object.aliases[field_name]
                 layout_start, layout_end = \
                     buffer_object.layout[buffer_alias]
-                owner_object = getattr(
+                owner_object = deep_getattr(
                     state, buffer_object.owner[buffer_alias]
                 )
-                field_to_copy = getattr(owner_object, field_name)
+                field_to_copy = deep_getattr(owner_object, field_name)
                 recv_copy_y = MPI_kernels_cpu.recv_copy_y_scalar
                 if (layout_end - layout_start) > 1:
                     recv_copy_y = MPI_kernels_cpu.recv_copy_y_vector
@@ -480,10 +484,10 @@ class MPIOperator:
                 buffer_alias = buffer_object.aliases[field_name]
                 layout_start, layout_end = \
                     buffer_object.layout[buffer_alias]
-                owner_object = getattr(
+                owner_object = deep_getattr(
                     state, buffer_object.owner[buffer_alias]
                 )
-                field_to_copy = getattr(owner_object, field_name)
+                field_to_copy = deep_getattr(owner_object, field_name)
                 send_copy_x = MPI_kernels_cpu.send_copy_x_scalar
                 if (layout_end - layout_start) > 1:
                     send_copy_x = MPI_kernels_cpu.send_copy_x_vector
@@ -509,10 +513,10 @@ class MPIOperator:
                 buffer_alias = buffer_object.aliases[field_name]
                 layout_start, layout_end = \
                     buffer_object.layout[buffer_alias]
-                owner_object = getattr(
+                owner_object = deep_getattr(
                     state, buffer_object.owner[buffer_alias]
                 )
-                field_to_copy = getattr(owner_object, field_name)
+                field_to_copy = deep_getattr(owner_object, field_name)
                 recv_copy_x = MPI_kernels_cpu.recv_copy_x_scalar
                 if (layout_end - layout_start) > 1:
                     recv_copy_x = MPI_kernels_cpu.recv_copy_x_vector
@@ -547,10 +551,10 @@ class MPIOperator:
                 buffer_alias = buffer_object.aliases[field_name]
                 layout_start, layout_end = \
                     buffer_object.layout[buffer_alias]
-                owner_object = getattr(
+                owner_object = deep_getattr(
                     state, buffer_object.owner[buffer_alias]
                 )
-                field_to_copy = getattr(owner_object, field_name)
+                field_to_copy = deep_getattr(owner_object, field_name)
                 send_copy_x = MPI_kernels_cpu.send_copy_x_scalar
                 if (layout_end - layout_start) > 1:
                     send_copy_x = MPI_kernels_cpu.send_copy_x_vector
@@ -576,10 +580,10 @@ class MPIOperator:
                 buffer_alias = buffer_object.aliases[field_name]
                 layout_start, layout_end = \
                     buffer_object.layout[buffer_alias]
-                owner_object = getattr(
+                owner_object = deep_getattr(
                     state, buffer_object.owner[buffer_alias]
                 )
-                field_to_copy = getattr(owner_object, field_name)
+                field_to_copy = deep_getattr(owner_object, field_name)
                 recv_copy_x = MPI_kernels_cpu.recv_copy_x_scalar
                 if (layout_end - layout_start) > 1:
                     recv_copy_x = MPI_kernels_cpu.recv_copy_x_vector
@@ -665,10 +669,10 @@ class MPIOperator:
             buffer_alias = buffer_object.aliases[field_name]
             layout_start, layout_end = \
                 buffer_object.layout[buffer_alias]
-            owner_object = getattr(
+            owner_object = deep_getattr(
                 state, buffer_object.owner[buffer_alias]
             )
-            field_to_copy = getattr(owner_object, field_name + "_device")
+            field_to_copy = deep_getattr(owner_object, field_name + "_device")
             exchange_y = MPI_kernels_gpu.exchange_y_scalar
             if (layout_end - layout_start) > 1:
                 exchange_y = MPI_kernels_gpu.exchange_y_vector
@@ -701,10 +705,10 @@ class MPIOperator:
             buffer_alias = buffer_object.aliases[field_name]
             layout_start, layout_end = \
                 buffer_object.layout[buffer_alias]
-            owner_object = getattr(
+            owner_object = deep_getattr(
                 state, buffer_object.owner[buffer_alias]
             )
-            field_to_copy = getattr(owner_object, field_name + "_device")
+            field_to_copy = deep_getattr(owner_object, field_name + "_device")
             exchange_x = MPI_kernels_gpu.exchange_x_scalar
             if (layout_end - layout_start) > 1:
                 exchange_x = MPI_kernels_gpu.exchange_x_vector
@@ -757,10 +761,10 @@ class MPIOperator:
             ]:
                 layout_start, layout_end = \
                     buffer.layout[field_name]
-                owner_object = getattr(
+                owner_object = deep_getattr(
                     state, buffer.owner[field_name]
                 )
-                field_to_copy = getattr(owner_object, field_name)
+                field_to_copy = deep_getattr(owner_object, field_name)
                 args = (
                     buffer.send_buff_top_bottom,
                     field_to_copy,
@@ -779,7 +783,7 @@ class MPIOperator:
 
                 layout_start, layout_end = \
                     buffer.layout[field_name]
-                field_to_copy = getattr(state.fields, field_name)
+                field_to_copy = deep_getattr(owner_object, field_name)
                 args = (
                     buffer.send_buff_left_right,
                     field_to_copy,
@@ -824,10 +828,12 @@ class MPIOperator:
             ]:
                 layout_start, layout_end = \
                     buffer.layout[field_name]
-                owner_object = getattr(
+                owner_object = deep_getattr(
                     state, buffer.owner[field_name]
                 )
-                field_to_copy = getattr(owner_object, field_name + "_device")
+                field_to_copy = deep_getattr(
+                    owner_object, field_name + "_device"
+                )
                 args = (
                     field_to_copy,
                     state.proc_domain.shape_device
@@ -907,7 +913,7 @@ class MPIOperator:
         elif backend.backend_type == "gpu":
             MPI_kernels_module = MPI_kernels_gpu
         for kernel_name in self.kernel_signatures:
-            kernel = getattr(MPI_kernels_module, kernel_name)
+            kernel = deep_getattr(MPI_kernels_module, kernel_name)
             if set(kernel.signatures) != self.kernel_signatures[kernel_name]:
                 raise RuntimeError(
                     f"Developer error! {kernel_name} in"
@@ -918,7 +924,7 @@ class MPIOperator:
 
 
 FLOAT_DICT = {
-    # For each physics contains
+    # For each physics type
     # alias_name : (num_components, list of fields represented by alias)
     "fluid": {
         "pop_fluid": ("lattice_directions", ("pop_fluid", "pop_fluid_new")),

@@ -13,7 +13,7 @@ def scalar_based_kernel(
     inv_cs_2,
     solid,
     ghost_node,
-    velocity,
+    solid_velocity,
     density,
     pop,
     pop_new
@@ -41,8 +41,8 @@ def scalar_based_kernel(
                 else:
                     k_inv = inv_list[k]
                     temp = 2 * weights[k_inv] * density_local * inv_cs_2 * (
-                        cx[k_inv] * velocity[ind_nb, 0] +
-                        cy[k_inv] * velocity[ind_nb, 1]
+                        cx[k_inv] * solid_velocity[ind_nb, 0] +
+                        cy[k_inv] * solid_velocity[ind_nb, 1]
                     )
                     pop_new[ind, k] = pop[ind, k_inv] - temp
 
@@ -59,7 +59,7 @@ def no_scalar_based_kernel(
     inv_cs_2,
     solid,
     ghost_node,
-    velocity,
+    solid_velocity,
     pop,
     pop_new
 ):
@@ -85,7 +85,7 @@ def no_scalar_based_kernel(
                 else:
                     k_inv = inv_list[k]
                     temp = 2 * weights[k_inv] * inv_cs_2 * (
-                        cx[k_inv] * velocity[ind_nb, 0] +
-                        cy[k_inv] * velocity[ind_nb, 1]
+                        cx[k_inv] * solid_velocity[ind_nb, 0] +
+                        cy[k_inv] * solid_velocity[ind_nb, 1]
                     )
                     pop_new[ind, k] = pop[ind, k_inv] - temp

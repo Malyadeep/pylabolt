@@ -83,7 +83,8 @@ def refill_nodes_single_phase(
     for ind in prange(size):
         if not ghost_node[ind]:
             if not solid[ind] and solid_snapshot[ind]:
-                velocity[ind] = solid_velocity[ind]
+                velocity[ind, 0] = solid_velocity[ind, 0]
+                velocity[ind, 1] = solid_velocity[ind, 1]
                 x = ind // shape[1]
                 y = ind - x * shape[1]
                 numerator = 0.

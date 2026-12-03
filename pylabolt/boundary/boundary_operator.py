@@ -27,6 +27,16 @@ class BoundaryOperator:
                   state.proc_domain.mpi_rank, verbose)
         self.no_of_boundaries = len(state.boundary.boundary_elements)
         self.solver_config = solver_config
+        self.kernel_modules = {
+            "fluid": {
+                "cpu": fluid_kernels_cpu,
+                "gpu": fluid_kernels_gpu,
+            },
+            "phase": {
+                "cpu": phase_kernels_cpu,
+                "gpu": phase_kernels_gpu,
+            },
+        }
         print_log("Setting up boundary condition operator done!",
                   state.proc_domain.mpi_rank, verbose)
         print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
@@ -46,48 +56,26 @@ class BoundaryOperator:
         """
         self.kernel_signatures = {}
 
-        if state.fluid:
-            self.kernel_signatures.update({"fluid": {}})
+        for physics_type in self.solver_config.physics:
+            self.kernel_signatures.update({physics_type: {}})
             for itr in range(self.no_of_boundaries):
-                kernel_fluid = self.boundary_kernels_fluid[itr]
-                if kernel_fluid is not None:
+                kernel = self.boundary_kernels[physics_type][itr]
+                if kernel is not None:
                     compile_args = backend.make_compile_args(
-                        self.boundary_args_fluid[itr]
+                        self.boundary_args[physics_type][itr]
                     )
                     if backend.backend_type == "cpu":
-                        kernel_fluid(*compile_args)
+                        kernel(*compile_args)
                     elif backend.backend_type == "gpu":
-                        kernel_fluid[
+                        kernel[
                             backend.boundary_blocks,
                             backend.boundary_threads_per_block,
                             backend.numba_stream
                         ](*compile_args)
 
-                    self.kernel_signatures["fluid"].update({
-                        self.boundary_kernels_fluid[itr].__name__:
-                            set(self.boundary_kernels_fluid[itr].signatures)
-                    })
-
-        if state.phase:
-            self.kernel_signatures.update({"phase": {}})
-            for itr in range(self.no_of_boundaries):
-                kernel_phase = self.boundary_kernels_phase[itr]
-                if kernel_phase is not None:
-                    compile_args = backend.make_compile_args(
-                        self.boundary_args_phase[itr]
-                    )
-                    if backend.backend_type == "cpu":
-                        kernel_phase(*compile_args)
-                    elif backend.backend_type == "gpu":
-                        kernel_phase[
-                            backend.boundary_blocks,
-                            backend.boundary_threads_per_block,
-                            backend.numba_stream
-                        ](*compile_args)
-
-                    self.kernel_signatures["phase"].update({
-                        self.boundary_kernels_phase[itr].__name__:
-                            set(self.boundary_kernels_phase[itr].signatures)
+                    self.kernel_signatures[physics_type].update({
+                        self.boundary_kernels[physics_type][itr].__name__:
+                            set(self.boundary_kernels[physics_type][itr].signatures)
                     })
 
         if state.boundary.compute_force:
@@ -143,8 +131,7 @@ class BoundaryOperator:
         self,
         state,
         backend,
-        fluid=False,
-        phase=False
+        physics=[]
     ):
         """
         Apply boundary condition on CPU kernels
@@ -153,26 +140,18 @@ class BoundaryOperator:
         Returns:
 
         """
-        if fluid:
+        for physics_type in physics:
             for itr in range(self.no_of_boundaries):
-                if self.boundary_kernels_fluid[itr] is not None:
-                    self.boundary_kernels_fluid[itr](
-                        *self.boundary_args_fluid[itr]
-                    )
-
-        if phase:
-            for itr in range(self.no_of_boundaries):
-                if self.boundary_kernels_phase[itr] is not None:
-                    self.boundary_kernels_phase[itr](
-                        *self.boundary_args_phase[itr]
+                if self.boundary_kernels[physics_type][itr] is not None:
+                    self.boundary_kernels[physics_type][itr](
+                        *self.boundary_args[physics_type][itr]
                     )
 
     def set_boundary_gpu(
         self,
         state,
         backend,
-        fluid=False,
-        phase=False
+        physics=[]
     ):
         """
         Apply boundary condition on GPU kernels
@@ -181,28 +160,16 @@ class BoundaryOperator:
         Returns:
 
         """
-        if fluid:
-            for itr in range(len(self.boundary_kernels_fluid)):
-                kernel_fluid = self.boundary_kernels_fluid[itr]
+        for physics_type in physics:
+            for itr in range(len(self.boundary_kernels[physics_type])):
+                kernel_fluid = self.boundary_kernels[physics_type][itr]
                 if kernel_fluid is not None:
                     kernel_fluid[
                         backend.boundary_blocks,
                         backend.boundary_threads_per_block,
                         backend.numba_stream
                     ](
-                        *self.boundary_args_fluid[itr]
-                    )
-
-        if phase:
-            for itr in range(len(self.boundary_kernels_phase)):
-                kernel_phase = self.boundary_kernels_phase[itr]
-                if kernel_phase is not None:
-                    kernel_phase[
-                        backend.boundary_blocks,
-                        backend.boundary_threads_per_block,
-                        backend.numba_stream
-                    ](
-                        *self.boundary_args_phase[itr]
+                        *self.boundary_args[physics_type][itr]
                     )
 
     def compute_force_cpu(
@@ -412,31 +379,15 @@ class BoundaryOperator:
         Returns:
 
         """
-        if state.fluid:
-            if backend.backend_type == "cpu":
-                fluid_kernels_module = fluid_kernels_cpu
-            elif backend.backend_type == "gpu":
-                fluid_kernels_module = fluid_kernels_gpu
-            for kernel_name in self.kernel_signatures["fluid"]:
-                kernel = getattr(fluid_kernels_module, kernel_name)
+        for physics_type in self.solver_config.physics:
+            current_kernel_module =\
+                self.kernel_modules[physics_type][backend.backend_type]
+            for kernel_name in self.kernel_signatures[physics_type]:
+                kernel = getattr(current_kernel_module, kernel_name)
                 if (set(kernel.signatures) !=
-                        self.kernel_signatures["fluid"][kernel_name]):
+                        self.kernel_signatures[physics_type][kernel_name]):
                     raise RuntimeError(
-                        f"Developer error! {kernel_name}: fluid in"
-                        f" boundary operator compiled a new signature!"
-                    )
-
-        if state.phase:
-            if backend.backend_type == "cpu":
-                phase_kernels_module = phase_kernels_cpu
-            elif backend.backend_type == "gpu":
-                phase_kernels_module = phase_kernels_gpu
-            for kernel_name in self.kernel_signatures["phase"]:
-                kernel = getattr(phase_kernels_module, kernel_name)
-                if (set(kernel.signatures) !=
-                        self.kernel_signatures["phase"][kernel_name]):
-                    raise RuntimeError(
-                        f"Developer error! {kernel_name}: phase in"
+                        f"Developer error! {kernel_name}: {physics_type} in"
                         f" boundary operator compiled a new signature!"
                     )
 

@@ -38,36 +38,23 @@ class StreamingOperator:
         """
         self.kernel_signatures = {}
 
-        if state.fluid:
-            compile_args = backend.make_compile_args(self.streaming_args_fluid)
+        for physics_type in self.solver_config.physics:
+            self.kernel_signatures.update({physics_type: {}})
+            compile_args = backend.make_compile_args(
+                self.streaming_args[physics_type]
+            )
             if backend.backend_type == "cpu":
-                self.streaming_kernel_fluid(*compile_args)
+                self.streaming_kernel[physics_type](*compile_args)
             elif backend.backend_type == "gpu":
-                self.streaming_kernel_fluid[
+                self.streaming_kernel[physics_type][
                     backend.blocks,
                     backend.threads_per_block,
                     backend.numba_stream
                 ](*compile_args)
 
-            self.kernel_signatures.update({
-                self.streaming_kernel_fluid.__name__:
-                    set(self.streaming_kernel_fluid.signatures)
-            })
-
-        elif state.phase:
-            compile_args = backend.make_compile_args(self.streaming_args_phase)
-            if backend.backend_type == "cpu":
-                self.streaming_kernel_phase(*compile_args)
-            elif backend.backend_type == "gpu":
-                self.streaming_kernel_phase[
-                    backend.blocks,
-                    backend.threads_per_block,
-                    backend.numba_stream
-                ](*compile_args)
-
-            self.kernel_signatures.update({
-                self.streaming_kernel_phase.__name__:
-                    set(self.streaming_kernel_phase.signatures)
+            self.kernel_signatures[physics_type].update({
+                self.streaming_kernel[physics_type].__name__:
+                    set(self.streaming_kernel[physics_type].signatures)
             })
 
         print_log("Compiled streaming operator",
@@ -77,8 +64,7 @@ class StreamingOperator:
         self,
         state,
         backend,
-        fluid=False,
-        phase=False
+        physics=[]
     ):
         """
         Perform streaming operation on CPU kernels
@@ -87,18 +73,16 @@ class StreamingOperator:
         Returns:
 
         """
-        if fluid:
-            self.streaming_kernel_fluid(*self.streaming_args_fluid)
-
-        if phase:
-            self.streaming_kernel_phase(*self.streaming_args_phase)
+        for physics_type in physics:
+            self.streaming_kernel[physics_type](
+                *self.streaming_args[physics_type]
+            )
 
     def stream_gpu(
         self,
         state,
         backend,
-        fluid=False,
-        phase=False
+        physics=[]
     ):
         """
         Perform streaming operation on GPU kernels
@@ -107,19 +91,12 @@ class StreamingOperator:
         Returns:
 
         """
-        if fluid:
-            self.streaming_kernel_fluid[
+        for physics_type in physics:
+            self.streaming_kernel[physics_type][
                 backend.blocks,
                 backend.threads_per_block,
                 backend.numba_stream
-            ](*self.streaming_args_fluid)
-
-        if phase:
-            self.streaming_kernel_phase[
-                backend.blocks,
-                backend.threads_per_block,
-                backend.numba_stream
-            ](*self.streaming_args_phase)
+            ](*self.streaming_args[physics_type])
 
     def get_kernel_args(
         self,
@@ -222,14 +199,15 @@ class StreamingOperator:
             streaming_kernels_module = streaming_kernels_cpu
         elif backend.backend_type == "gpu":
             streaming_kernels_module = streaming_kernels_gpu
-        for kernel_name in self.kernel_signatures:
-            kernel = getattr(streaming_kernels_module, kernel_name)
-            if (set(kernel.signatures) !=
-                    self.kernel_signatures[kernel_name]):
-                raise RuntimeError(
-                    f"Developer error! {kernel_name} in"
-                    f" streaming operator compiled a new signature!"
-                )
+        for physics_type in self.solver_config.physics:
+            for kernel_name in self.kernel_signatures[physics_type]:
+                kernel = getattr(streaming_kernels_module, kernel_name)
+                if (set(kernel.signatures) !=
+                        self.kernel_signatures[physics_type][kernel_name]):
+                    raise RuntimeError(
+                        f"Developer error! {kernel_name} in"
+                        f" streaming operator compiled a new signature!"
+                    )
 
         print_log("Kernel signatures verified for streaming operator",
                   state.proc_domain.mpi_rank, verbose)
@@ -237,7 +215,7 @@ class StreamingOperator:
 
 CONST_STREAMING_ARGS = {
     "proc_domain": ("size", "shape"),
-    "lattice": ("cx", "cy", "weights", "no_of_directions",
+    "lattice": ("cx", "cy", "weights", "inv_list", "no_of_directions",
                 "inv_cs_2"),
     "geometry.fields": ("solid", "ghost_node"),
     "obstacle.fields": ("solid_velocity",)

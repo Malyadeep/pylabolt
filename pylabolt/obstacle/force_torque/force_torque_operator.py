@@ -1,7 +1,7 @@
 import numpy as np
 from numba import cuda
 
-from pylabolt.utils.helpers import print_log, deep_getattr
+from pylabolt.utils.helpers import deep_getattr
 import pylabolt.obstacle.force_torque.kernels_cpu as kernels_cpu
 import pylabolt.obstacle.force_torque.kernels_gpu as kernels_gpu
 
@@ -134,7 +134,6 @@ class ForceTorqueOperator:
 
         # ------- Compile force and torque kernels ------- #
         if state.obstacle.compute_force_torque:
-            self.kernel_signatures.update({"force_torque_kernels": {}})
             if backend.backend_type == "cpu":
                 compile_args = backend.make_compile_args(
                     self.compute_force_torque_args
@@ -146,7 +145,7 @@ class ForceTorqueOperator:
                         state.obstacle.obstacle_data.ref_point[itr],
                         current_obstacle.id
                     )
-                    self.kernel_signatures["force_torque_kernels"].update({
+                    self.kernel_signatures.update({
                         self.compute_force_torque_kernel.__name__:
                             set(self.compute_force_torque_kernel.signatures)
                     })
@@ -186,7 +185,7 @@ class ForceTorqueOperator:
                         ),
                         itr
                     )
-                    self.kernel_signatures["force_torque_kernels"].update({
+                    self.kernel_signatures.update({
                         self.compute_force_torque_kernel.__name__:
                             set(self.compute_force_torque_kernel.signatures),
                         self.reduce_force_torque_kernel.__name__:
@@ -284,15 +283,12 @@ class ForceTorqueOperator:
             kernels_module = kernels_gpu
 
         if state.obstacle.compute_force_torque:
-            for kernel_name in self.kernel_signatures["force_torque_kernels"]:
+            for kernel_name in self.kernel_signatures:
                 kernel = getattr(kernels_module, kernel_name)
                 if (set(kernel.signatures) !=
-                        self.kernel_signatures["force_torque_kernels"]
-                        [kernel_name]):
+                        self.kernel_signatures[kernel_name]):
                     raise RuntimeError(
                         f"Developer error! {kernel_name}: in"
-                        f" obstacle operator compiled a new signature!"
+                        f" obstacle_operator.force_torque_operator"
+                        f" compiled a new signature!"
                     )
-
-        print_log("Kernel signatures verified for obstacle operator",
-                  state.proc_domain.mpi_rank, verbose)

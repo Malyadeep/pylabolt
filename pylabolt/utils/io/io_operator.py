@@ -470,11 +470,12 @@ class InputOutputOperator:
         """
         if backend.backend_type == "cpu":
             for item in self.fields_save:
+                physics_object = getattr(state, self.fields_physics[item])
                 args = (
                     state.proc_domain.inner_size,
                     state.proc_domain.inner_shape,
                     state.proc_domain.shape,
-                    getattr(state.fields, item),
+                    getattr(physics_object.fields, item),
                     self.fields_save[item]
                 )
                 compile_args = backend.make_compile_args(args)
@@ -485,11 +486,12 @@ class InputOutputOperator:
 
         elif backend.backend_type == "gpu":
             for item in self.fields_save:
+                physics_object = getattr(state, self.fields_physics[item])
                 args = (
                     state.proc_domain.inner_size_device,
                     state.proc_domain.inner_shape_device,
                     state.proc_domain.shape_device,
-                    getattr(state.fields, item + "_device"),
+                    getattr(physics_object.fields, item + "_device"),
                     self.fields_save_device[item]
                 )
                 compile_args = backend.make_compile_args(args)

@@ -17,7 +17,8 @@ def BGK_density_based_second_order_None(
     force_field,
     pop,
     pop_new,
-    omega
+    omega,
+    kin_visc
 ):
     """
     BGK collision kernel for single phase flow
@@ -61,7 +62,8 @@ def BGK_density_based_second_order_guo_linear(
     force_field,
     pop,
     pop_new,
-    omega
+    omega,
+    kin_visc
 ):
     """
     BGK collision kernel for single phase flow
@@ -114,7 +116,8 @@ def BGK_density_based_second_order_guo_second_order(
     force_field,
     pop,
     pop_new,
-    omega
+    omega,
+    kin_visc
 ):
     """
     BGK collision kernel for single phase flow
@@ -210,7 +213,8 @@ def MRT_density_based_second_order_None(
     force_field,
     pop,
     pop_new,
-    omega
+    omega,
+    kin_visc
 ):
     """
     MRT collision kernel for single phase flow
@@ -303,7 +307,8 @@ def MRT_density_based_second_order_guo_second_order(
     force_field,
     pop,
     pop_new,
-    omega
+    omega,
+    kin_visc
 ):
     """
     MRT collision kernel for single phase flow

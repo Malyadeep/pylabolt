@@ -40,21 +40,24 @@ class ComputeFieldsOperator:
         """
         self.kernel_signatures = {}
 
-        for moment_field in self.moment_fields:
-            kernel = self.compute_fields_kernels[moment_field]
-            args = self.compute_fields_args[moment_field]
-            compile_args = backend.make_compile_args(args)
-            if backend.backend_type == "cpu":
-                kernel(*compile_args)
-            elif backend.backend_type == "gpu":
-                kernel[
-                    backend.blocks,
-                    backend.threads_per_block,
-                    backend.numba_stream
-                ](*compile_args)
-            self.kernel_signatures.update({
-                kernel.__name__: set(kernel.signatures)
-            })
+        for physics_type in self.solver_config.physics:
+            self.kernel_signatures.update({physics_type: {}})
+            for moment_field in self.compute_fields_kernel[physics_type]:
+                kernel =\
+                    self.compute_fields_kernel[physics_type][moment_field]
+                args = self.compute_fields_args[physics_type][moment_field]
+                compile_args = backend.make_compile_args(args)
+                if backend.backend_type == "cpu":
+                    kernel(*compile_args)
+                elif backend.backend_type == "gpu":
+                    kernel[
+                        backend.blocks,
+                        backend.threads_per_block,
+                        backend.numba_stream
+                    ](*compile_args)
+                self.kernel_signatures[physics_type].update({
+                    kernel.__name__: set(kernel.signatures)
+                })
 
         print_log("Compiled compute fields operator",
                   state.proc_domain.mpi_rank, verbose)
@@ -63,7 +66,7 @@ class ComputeFieldsOperator:
         self,
         state,
         backend,
-        field=[]
+        physics={"fluid": ()}
     ):
         """
         Perform fields update on CPU kernels
@@ -72,16 +75,18 @@ class ComputeFieldsOperator:
         Returns:
 
         """
-        for current_field in field:
-            kernel = self.compute_fields_kernels[current_field]
-            args = self.compute_fields_args[current_field]
-            kernel(*args)
+        for physics_type in physics:
+            for current_field in physics[physics_type]:
+                kernel =\
+                    self.compute_fields_kernel[physics_type][current_field]
+                args = self.compute_fields_args[physics_type][current_field]
+                kernel(*args)
 
     def compute_fields_gpu(
         self,
         state,
         backend,
-        field=[]
+        physics={"fluid": ()}
     ):
         """
         Perform fields update on GPU kernels
@@ -90,14 +95,16 @@ class ComputeFieldsOperator:
         Returns:
 
         """
-        for current_field in field:
-            kernel = self.compute_fields_kernels[current_field]
-            args = self.compute_fields_args[current_field]
-            kernel[
-                backend.blocks,
-                backend.threads_per_block,
-                backend.numba_stream
-            ](*args)
+        for physics_type in physics:
+            for current_field in physics[physics_type]:
+                kernel =\
+                    self.compute_fields_kernel[physics_type][current_field]
+                args = self.compute_fields_args[physics_type][current_field]
+                kernel[
+                    backend.blocks,
+                    backend.threads_per_block,
+                    backend.numba_stream
+                ](*args)
 
     def get_kernel_args(
         self,
@@ -109,7 +116,6 @@ class ComputeFieldsOperator:
         moment_order,
         force_field
     ):
-        
         suffix = ""
         if backend.backend_type == "gpu":
             suffix = "_device"
@@ -220,14 +226,15 @@ class ComputeFieldsOperator:
             compute_fields_kernels_module = compute_fields_kernels_cpu
         elif backend.backend_type == "gpu":
             compute_fields_kernels_module = compute_fields_kernels_gpu
-        for kernel_name in self.kernel_signatures:
-            kernel = getattr(compute_fields_kernels_module, kernel_name)
-            if (set(kernel.signatures) !=
-                    self.kernel_signatures[kernel_name]):
-                raise RuntimeError(
-                    f"Developer error! {kernel_name} in"
-                    f" compute fields operator compiled a new signature!"
-                )
+        for physics_type in self.solver_config.physics:
+            for kernel_name in self.kernel_signatures[physics_type]:
+                kernel = getattr(compute_fields_kernels_module, kernel_name)
+                if (set(kernel.signatures) !=
+                        self.kernel_signatures[physics_type][kernel_name]):
+                    raise RuntimeError(
+                        f"Developer error! {kernel_name} in"
+                        f" compute fields operator compiled a new signature!"
+                    )
 
         print_log("Kernel signatures verified for compute fields operator",
                   state.proc_domain.mpi_rank, verbose)

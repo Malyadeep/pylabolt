@@ -1,4 +1,3 @@
-from pylabolt.utils.helpers import print_log
 import pylabolt.obstacle.kinematics.kernels_cpu as kernels_cpu
 import pylabolt.obstacle.kinematics.kernels_gpu as kernels_gpu
 
@@ -69,7 +68,6 @@ class KinematicsOperator:
         self.kernel_signatures = {}
 
         if not state.obstacle.all_obstacles_static:
-            self.kernel_signatures.update({"obstacle_kernels": {}})
             if backend.backend_type == "cpu":
                 # ------- Compile position-velocity update kernel ------- #
                 compile_args = backend.make_compile_args(
@@ -78,7 +76,7 @@ class KinematicsOperator:
                 self.update_position_velocity_kernel(
                     *compile_args
                 )
-                self.kernel_signatures["obstacle_kernels"].update({
+                self.kernel_signatures.update({
                     self.update_position_velocity_kernel.__name__:
                         set(self.update_position_velocity_kernel.signatures)
                 })
@@ -95,7 +93,7 @@ class KinematicsOperator:
                 ](
                     *compile_args
                 )
-                self.kernel_signatures["obstacle_kernels"].update({
+                self.kernel_signatures.update({
                     self.update_position_velocity_kernel.__name__:
                         set(self.update_position_velocity_kernel.signatures)
                 })
@@ -170,15 +168,12 @@ class KinematicsOperator:
             kernels_module = kernels_gpu
 
         if not state.obstacle.all_obstacles_static:
-            for kernel_name in self.kernel_signatures["obstacle_kernels"]:
+            for kernel_name in self.kernel_signatures:
                 kernel = getattr(kernels_module, kernel_name)
                 if (set(kernel.signatures) !=
-                        self.kernel_signatures["obstacle_kernels"]
-                        [kernel_name]):
+                        self.kernel_signatures[kernel_name]):
                     raise RuntimeError(
                         f"Developer error! {kernel_name}: in"
-                        f" obstacle operator compiled a new signature!"
+                        f" obstacle_operator.kinematics_operator"
+                        f" compiled a new signature!"
                     )
-
-        print_log("Kernel signatures verified for obstacle operator",
-                  state.proc_domain.mpi_rank, verbose)

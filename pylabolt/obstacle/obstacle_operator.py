@@ -1,11 +1,12 @@
-import numpy as np
-from numba import cuda
-
 from pylabolt.utils.helpers import print_log
-from pylabolt.obstacle.force_torque.force_torque_operator import ForceTorqueOperator
-from pylabolt.obstacle.kinematics.kinematics_operator import KinematicsOperator
-from pylabolt.obstacle.reconstruct.reconstruct_operator import ReconstructOperator
-from pylabolt.obstacle.refill.refill_operator import RefillOperator
+from pylabolt.obstacle.force_torque.force_torque_operator\
+    import ForceTorqueOperator
+from pylabolt.obstacle.kinematics.kinematics_operator\
+    import KinematicsOperator
+from pylabolt.obstacle.reconstruct.reconstruct_operator\
+    import ReconstructOperator
+from pylabolt.obstacle.refill.refill_operator\
+    import RefillOperator
 
 
 class ObstacleOperator:
@@ -59,14 +60,21 @@ class ObstacleOperator:
             int_buffers=["solid_id"]
         )
         # ------- Find solid-fluid boundary nodes ------- #
-        self.find_obstacle_boundary_nodes(state, backend, mpi_operator)
+        self.reconstruct_operator.find_obstacle_boundary_nodes(
+            state,
+            backend,
+            mpi_operator
+        )
         # ------- Find solid-fluid normals ------- #
-        self.find_obstacle_normals(state, backend, initialize=True)
+        self.reconstruct_operator.find_obstacle_normals(
+            state,
+            backend,
+            initialize=True
+        )
         if backend.backend_type == "gpu":
             try:
-                conflict_count =\
-                    self.local_count_fluid_boundary_overlap_device.\
-                    copy_to_host()
+                conflict_count = self.reconstruct_operator.\
+                    local_count_fluid_boundary_overlap_device.copy_to_host()
                 if conflict_count[0] > 0:
                     raise RuntimeError
             except RuntimeError:
@@ -83,6 +91,25 @@ class ObstacleOperator:
                     state.proc_domain.mpi_rank, verbose=True
                 )
                 mpi_operator.comm.Abort()
+
+    def compute_force_torque(
+        self,
+        state,
+        backend,
+        mpi_operator
+    ):
+        """
+        Compute force and torque acting on obstacles
+        Args:
+
+        Returns:
+
+        """
+        self.force_torque_operator.compute_force_torque(
+            state,
+            backend,
+            mpi_operator
+        )
 
     def move_obstacles(
         self,
@@ -102,11 +129,14 @@ class ObstacleOperator:
         if state.obstacle.all_obstacles_static:
             return
         # ------- List of fields to be exchanged ------- #
-        before_snapshot_fields = self._exchange_fields["before_snapshot"]
-        after_reconstruct_fields = self._exchange_fields["after_reconstruct"]
-        after_refill_fields = self._exchange_fields["after_refill"]
+        before_snapshot_fields = self.refill_operator.\
+            _exchange_fields["before_snapshot"]
+        after_reconstruct_fields = self.refill_operator.\
+            _exchange_fields["after_reconstruct"]
+        after_refill_fields = self.refill_operator.\
+            _exchange_fields["after_refill"]
         # ------- Update solid position and velocity ------- #
-        self.update_obstacle_properties(backend)
+        self.kinematics_operator.update_obstacle_properties(backend)
         # ------- Halo-exchange (before snapshot) ------- #
         mpi_operator.halo_exchange(
             state,
@@ -116,13 +146,13 @@ class ObstacleOperator:
             float_buffers=before_snapshot_fields["float_fields"]
         )
         # ------- Make copy of field data for interpolation ------- #
-        self.snapshot_fields(backend)
+        self.refill_operator.snapshot_fields(backend)
         # ------- Reconstruct solid obstacles ------- #
-        self.reconstruct_obstacles(
+        self.reconstruct_operator.reconstruct_obstacles(
             state,
             backend
         )
-        # ------- Halo-exchange (before snapshot) ------- #
+        # ------- Halo-exchange after reconstruction  ------- #
         mpi_operator.halo_exchange(
             state,
             backend,
@@ -131,19 +161,19 @@ class ObstacleOperator:
             float_buffers=after_reconstruct_fields["float_fields"]
         )
         # ------- Compute obstacle boundary nodes ------- #
-        self.find_obstacle_boundary_nodes(
+        self.reconstruct_operator.find_obstacle_boundary_nodes(
             state,
             backend,
             mpi_operator
         )
         # ------- Compute obstacle surface normals ------- #
-        self.find_obstacle_normals(
+        self.reconstruct_operator.find_obstacle_normals(
             state,
             backend,
             initialize=False
         )
         # ------- Refill fresh nodes ------- #
-        self.refill_nodes(
+        self.refill_operator.refill_nodes(
             state,
             backend
         )
@@ -169,12 +199,18 @@ class ObstacleOperator:
         Returns:
 
         """
-        pass
+        self.force_torque_operator.compile(state, backend)
+        self.kinematics_operator.compile(state, backend)
+        self.reconstruct_operator.compile(state, backend)
+        self.refill_operator.compile(state, backend)
+        print_log("Compiled obstacle operator",
+                  state.proc_domain.mpi_rank, verbose)
 
     def set_backend(
         self,
         state,
-        backend
+        backend,
+        verbose=True
     ):
         """
         Set backend for obstacle operator
@@ -187,6 +223,8 @@ class ObstacleOperator:
         self.kinematics_operator.set_backend(state, backend)
         self.reconstruct_operator.set_backend(state, backend)
         self.refill_operator.set_backend(state, backend)
+        print_log("Backend set for obstacle operator",
+                  state.proc_domain.mpi_rank, verbose)
 
     def verify_kernel_signatures(
         self,
@@ -202,6 +240,9 @@ class ObstacleOperator:
         Returns:
 
         """
-
+        self.force_torque_operator.verify_kernel_signatures(state, backend)
+        self.kinematics_operator.verify_kernel_signatures(state, backend)
+        self.reconstruct_operator.verify_kernel_signatures(state, backend)
+        self.refill_operator.verify_kernel_signatures(state, backend)
         print_log("Kernel signatures verified for obstacle operator",
                   state.proc_domain.mpi_rank, verbose)

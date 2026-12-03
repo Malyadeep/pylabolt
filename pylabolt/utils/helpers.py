@@ -67,4 +67,8 @@ class SimulationStatusLogger:
             else:
                 value_str = "(" + ", ".join(f"{v:.5e}" for v in value) + ")"
             log_string.append(f"{key:<5}: {value_str}")
-        print_log(" | ".join(log_string), state.domain.mpi_rank, self.verbose)
+        print_log(
+            " | ".join(log_string),
+            state.proc_domain.mpi_rank,
+            self.verbose
+        )

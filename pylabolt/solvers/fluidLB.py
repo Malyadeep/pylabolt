@@ -184,7 +184,7 @@ class Solver:
         self.compute_fields_operator.compute_fields(
             self.state,
             self.backend,
-            field=["density"]
+            physics={"fluid": ["density"]}
         )
         self.obstacle_operator.move_obstacles(
             self.state,
@@ -198,12 +198,12 @@ class Solver:
         self.compute_fields_operator.compute_fields(
             self.state,
             self.backend,
-            field=["velocity"]
+            physics={"fluid": ["velocity"]}
         )
         self.collision_operator.collide(
             self.state,
             self.backend,
-            fluid=True
+            physics=["fluid"]
         )
         self.mpi_operator.halo_exchange(
             self.state,
@@ -213,12 +213,12 @@ class Solver:
         self.streaming_operator.stream(
             self.state,
             self.backend,
-            fluid=True
+            physics=["fluid"]
         )
         self.boundary_operator.set_boundary(
             self.state,
             self.backend,
-            fluid=True
+            physics=["fluid"]
         )
         self.obstacle_operator.compute_force_torque(
             self.state,
@@ -298,7 +298,8 @@ class Solver:
         )
         self.collision_operator.initialize_pop(
             self.state,
-            self.backend
+            self.backend,
+            physics=("fluid",)
         )
 
         """ Compute initial forces """
@@ -381,7 +382,7 @@ class Solver:
 def main(comm, backend, n_threads, debug_mode=False):
     solver = Solver(comm, backend, n_threads)
     solver.set_backend()
-    # solver.compile()
-    # solver.run()
-    # if debug_mode:
-    #     solver.verify_kernel_signatures()
+    solver.compile()
+    solver.run()
+    if debug_mode:
+        solver.verify_kernel_signatures()
