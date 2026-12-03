@@ -560,21 +560,20 @@ class Boundary:
                   domain.mpi_rank, verbose)
         for config in physics_configs:
             print_log(
-                f"{config["physics_type"]} boundary condition:"
-                f" {config["boundary_type"]:20}",
+                f"{config['physics_type']} boundary condition:"
+                f" {config['boundary_type']:20}",
                 domain.mpi_rank, verbose
             )
             if config["scalar_value"] is not None:
-                print(config["scalar_value"])
                 print_log(
-                    f"{config["physics_type"]} value:"
-                    f" {config["scalar_value"]:20}",
+                    f"{config['physics_type']} value:"
+                    f" {config['scalar_value']:20}",
                     domain.mpi_rank, verbose
                 )
             if config["vector_value"] is not None:
                 print_log(
-                    config["physics_type"] + " value: ".ljust(20) +
-                    str(config["vector_value"]),
+                    config['physics_type'] + " value: ".ljust(20) +
+                    str(config['vector_value']),
                     domain.mpi_rank, verbose
                 )
 

@@ -53,13 +53,13 @@ class ResidueOperator:
         self.fields_physics = {}
         for physics_type in self.fields_dict:
             if not hasattr(state, physics_type):
+                available_physics = (
+                    list(self.solver_config.physics.keys()) + ["geometry_state"]
+                )
                 raise ValueError(
-                    physics_type + " is not a valid physics for the solver\n" +
-                    f"Available physics: {
-                        list(self.solver_config.physics.keys()) +
-                        ["geometry_state"]
-                    }"
-                    f" : Error in Residue operator"
+                    f"{physics_type} is not a valid physics for the solver\n"
+                    f"Available physics: {available_physics}"
+                    " : Error in Residue operator"
                 )
             physics_object = getattr(state, physics_type)
             physics_dict = self.fields_dict[physics_type]
