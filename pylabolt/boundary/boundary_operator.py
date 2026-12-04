@@ -517,7 +517,7 @@ class SetupBoundaryFluid:
                     "lattice": ("cx", "cy", "weights", "inv_cs_2"),
                     "geometry.fields": ("solid",),
                     "fluid.fields": (
-                        "density", "pop_fluid", "pop_fluid_new"
+                        "pop_fluid", "pop_fluid_new"
                     )
                 },
                 "boundary_element": (
@@ -573,6 +573,10 @@ class SetupBoundaryPhase:
     def __init__(self, boundary_condition_type_phase, backend):
         self.boundary_condition_type_phase = boundary_condition_type_phase
         self.backend_type = backend.backend_type
+        if self.backend_type == "cpu":
+            self.backend_suffix = ""
+        elif self.backend_type == "gpu":
+            self.backend_suffix = "_device"
 
     def setup_bounce_back(self, state, boundary_element):
         if self.backend_type == "cpu":

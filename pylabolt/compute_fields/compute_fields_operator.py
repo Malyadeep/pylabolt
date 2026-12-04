@@ -114,7 +114,8 @@ class ComputeFieldsOperator:
         field_pop,
         moment_list,
         moment_order,
-        force_field
+        force_field,
+        compute_fields_type
     ):
         suffix = ""
         if backend.backend_type == "gpu":
@@ -151,6 +152,14 @@ class ComputeFieldsOperator:
             physics_type + ".fields." + field_pop + suffix
         ),)
 
+        if compute_fields_type == "velocity_based" and moment_order == 0:
+            kernel_args += (
+                getattr(state.fluid.fields, "density" + suffix),
+                getattr(state.phase.fields, "phase_field" + suffix),
+                getattr(state.fluid.transport, "density_1" + suffix),
+                getattr(state.fluid.transport, "density_2" + suffix),
+            )
+
         return kernel_args
 
     def set_backend(
@@ -176,8 +185,8 @@ class ComputeFieldsOperator:
         self.compute_fields_kernel = {}
         self.compute_fields_args = {}
         for physics_type in self.solver_config.physics:
-            compute_fields_config =\
-                        self.solver_config.physics[physics_type]["compute_fields_config"]
+            compute_fields_config = self.solver_config.\
+                physics[physics_type]["compute_fields_config"]
             compute_fields_type = compute_fields_config["type"]
             self.compute_fields_kernel.update({physics_type: {}})
             self.compute_fields_args.update({physics_type: {}})
@@ -189,7 +198,8 @@ class ComputeFieldsOperator:
                     self.compute_fields_kernel[physics_type].update({
                         field_name: getattr(
                             compute_fields_kernels_module,
-                            "moment_" + str(moment_order) + "_" + compute_fields_type
+                            "moment_" + str(moment_order) + "_" +
+                            compute_fields_type
                         )
                     })
                     kernel_args = self.get_kernel_args(
@@ -199,7 +209,8 @@ class ComputeFieldsOperator:
                         field_pop,
                         moment_list,
                         moment_order,
-                        force_field
+                        force_field,
+                        compute_fields_type
                     )
                     self.compute_fields_args[physics_type].update({
                         field_name: kernel_args
@@ -250,6 +261,13 @@ CONST_MOMENT_ARGS = {
         "control": ("float_min",),
         "proc_domain": ("size",),
         "lattice": ("cx", "cy", "no_of_directions",),
+        "geometry.fields": ("solid", "ghost_node")
+    }
+}
+
+CONST_AUXILLARY_ARGS = {
+    "interpolate_linear": {
+        "proc_domain": ("size",),
         "geometry.fields": ("solid", "ghost_node")
     }
 }

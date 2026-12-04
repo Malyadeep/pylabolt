@@ -86,10 +86,8 @@ class CollisionOperator:
                     user_input = physics_dict[key + "_model"]
                     if (user_input not in value):
                         raise ValueError(
-                            f"Unsupported fluid {key} model: " +
-                            self.collision_fluid +
-                            "\nAvailable models: " +
-                            str(self.model.collision_models["fluid"])
+                            f"Unsupported fluid {key} model: {user_input}"
+                            "\nAvailable models: " + str(value)
                         )
                     model_dict[physics_type] = user_input
                 else:
@@ -109,38 +107,45 @@ class CollisionOperator:
                 )
             relaxation_param_type, relaxation_param_name = relaxation_param
             physics_object = getattr(state, physics_type)
-            if not hasattr(
-                physics_object.transport,
-                relaxation_param_name
-            ):
-                raise ValueError(
-                    f"{relaxation_param_name} not a transport entry"
-                    f" for physics type: {physics_type} in collsion_dict"
+            if relaxation_param_type == "transport":
+                if not hasattr(
+                    physics_object.transport,
+                    relaxation_param_name
+                ):
+                    raise ValueError(
+                        f"{relaxation_param_name} not a transport entry"
+                        f" for physics type: {physics_type} in collision_dict"
+                    )
+                relaxation_param = getattr(
+                    physics_object.transport,
+                    relaxation_param_name
                 )
-            transport_param = getattr(
-                physics_object.transport,
-                relaxation_param_name
-            )
-            if relaxation_param_type == "constant":
-                if not isinstance(transport_param, (int, float)):
+            elif relaxation_param_type == "fields":
+                if not hasattr(
+                    physics_object.fields,
+                    relaxation_param_name
+                ):
                     raise ValueError(
-                        "For relaxation parameter type constant,"
-                        " transport parameter must be int/float"
+                        f"{relaxation_param_name} not a field entry"
+                        f" for physics type: {physics_type} in collision_dict"
                     )
-            elif relaxation_param_type == "local":
-                if not isinstance(transport_param, np.ndarray):
-                    raise ValueError(
-                        "For relaxation parameter type constant,"
-                        " transport parameter must be numpy"
-                        " array of domain size"
-                    )
-            tau = transport_param * state.lattice.inv_cs_2 + 0.5
+                relaxation_param = getattr(
+                    physics_object.fields,
+                    relaxation_param_name
+                )
+            else:
+                raise ValueError(
+                    f"Unsupported relaxation parameter type"
+                    f" {relaxation_param_type} for physics type:"
+                    f" {physics_type} in collision_dict"
+                )
+            tau = relaxation_param * state.lattice.inv_cs_2 + 0.5
             self.omega.update({physics_type: 1 / tau})
-            if self.collision_model[physics_type] == "MRT":
-                self.setup_MRT_params(state, self.omega[physics_type])
+            # if self.collision_model[physics_type] == "MRT":
+            #     self.setup_MRT_params(state, self.omega[physics_type])
             self.collision_params[physics_type] = tuple([
                 self.omega[physics_type],
-                transport_param
+                relaxation_param
             ])
 
         self.log_collision_operator_data(state, verbose=verbose)
@@ -427,9 +432,9 @@ class CollisionOperator:
         for physics_type in self.solver_config.physics:
             # Collision kernel
             kernel_name = (
-                self.collision_model["fluid"] + "_" +
-                self.equilibrium_model["fluid"] + "_" +
-                str(self.forcing_model["fluid"])
+                self.collision_model[physics_type] + "_" +
+                self.equilibrium_model[physics_type] + "_" +
+                str(self.forcing_model[physics_type])
             )
             kernel_args = self.get_kernel_args(
                 state,

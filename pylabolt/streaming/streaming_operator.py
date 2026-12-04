@@ -104,9 +104,16 @@ class StreamingOperator:
         backend,
         physics_type
     ):
+        streaming_type =\
+            self.solver_config.physics[physics_type]["streaming_type"]
         streaming_config =\
             self.solver_config.physics[physics_type]["streaming_config"]
         scalar_field = streaming_config["scalar"]
+        if streaming_type == "no_scalar_based" and scalar_field is not None:
+            raise ValueError(
+                "For streaming type: no_scalar_based "
+                "scalar field in streaming_config must be None"
+            )
         pre_streaming_pop = streaming_config["pre_streaming_pop"]
         post_streaming_pop = streaming_config["post_streaming_pop"]
         suffix = ""
@@ -121,10 +128,11 @@ class StreamingOperator:
                 getattr(owner, arg_name + suffix) for arg_name in owner_args
             )
 
-        kernel_args += (deep_getattr(
-            state,
-            physics_type + ".fields." + scalar_field + suffix
-        ),)
+        if scalar_field is not None:
+            kernel_args += (deep_getattr(
+                state,
+                physics_type + ".fields." + scalar_field + suffix
+            ),)
         kernel_args += (deep_getattr(
             state,
             physics_type + ".fields." + pre_streaming_pop + suffix

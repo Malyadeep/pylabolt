@@ -1,12 +1,15 @@
 from pylabolt.utils.helpers import print_log
 
-SUPPORTED_EQUILIBRIUM_MODELS = ("density_based_second_order")
+SUPPORTED_EQUILIBRIUM_MODELS = (
+    "density_based_second_order",
+    "velocity_based_second_order"
+)
 SUPPORTED_COLLISION_MODELS = ("BGK", "MRT")
 SUPPORTED_FORCING_MODELS = (None, "guo_linear", "guo_second_order")
-SUPPORTED_STREAMING_TYPE = ("scalar_based")
-SUPPORTED_BOUNDARY_CONDITION_TYPE = ("density_based")
-SUPPORTED_COMPUTE_FIELDS_TYPE = ("density_based")
-SUPPORTED_OBSTACLE_KERNELS_TYPE = ("single_phase")
+SUPPORTED_STREAMING_TYPE = ("scalar_based", "no_scalar_based")
+SUPPORTED_BOUNDARY_CONDITION_TYPE = ("density_based", "no_density_based")
+SUPPORTED_COMPUTE_FIELDS_TYPE = ("density_based", "velocity_based")
+SUPPORTED_OBSTACLE_KERNELS_TYPE = ("single_phase", "multi_phase")
 
 
 class SolverConfig:
