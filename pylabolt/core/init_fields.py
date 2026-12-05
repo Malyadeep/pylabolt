@@ -154,19 +154,20 @@ def set_field_vector(
     input_file=None
 ):
     if value is not None:
-        vector_field[~ghost_node, :] = value
+        # vector_field[~ghost_node, :] = value
+        vector_field[:, :] = value
     elif func is not None:
         for ind in range(domain.size):
-            if not ghost_node[ind]:
-                i = ind // domain.shape[1]
-                j = ind - i * domain.shape[1]
-                i_local = i - 1
-                j_local = j - 1
-                i_global, j_global = local_to_global(
-                    i_local, j_local, domain.offset
-                )
-                vector_field[ind, 0], vector_field[ind, 1] =\
-                    func(i_global, j_global)
+            # if not ghost_node[ind]:
+            i = ind // domain.shape[1]
+            j = ind - i * domain.shape[1]
+            i_local = i - 1
+            j_local = j - 1
+            i_global, j_global = local_to_global(
+                i_local, j_local, domain.offset
+            )
+            vector_field[ind, 0], vector_field[ind, 1] =\
+                func(i_global, j_global)
     elif input_file is not None:
         # TODO: not yet supported
         pass
@@ -181,18 +182,19 @@ def set_field_scalar(
     input_file=None
 ):
     if value is not None:
-        scalar_field[~ghost_node] = value
+        # scalar_field[~ghost_node] = value
+        scalar_field[:] = value
     elif func is not None:
         for ind in range(domain.size):
-            if not ghost_node[ind]:
-                i = ind // domain.shape[1]
-                j = ind - i * domain.shape[1]
-                i_local = i - 1
-                j_local = j - 1
-                i_global, j_global = local_to_global(
-                    i_local, j_local, domain.offset
-                )
-                scalar_field[ind] = func(i_global, j_global)
+            # if not ghost_node[ind]:
+            i = ind // domain.shape[1]
+            j = ind - i * domain.shape[1]
+            i_local = i - 1
+            j_local = j - 1
+            i_global, j_global = local_to_global(
+                i_local, j_local, domain.offset
+            )
+            scalar_field[ind] = func(i_global, j_global)
     elif input_file is not None:
         # TODO: not yet supported
         pass

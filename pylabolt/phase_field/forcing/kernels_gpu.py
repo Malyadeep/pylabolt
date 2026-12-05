@@ -1,4 +1,43 @@
+import math
 from numba import cuda
+
+
+""" Phase field forcing """
+
+
+@cuda.jit
+def force_phase(
+    float_min,
+    size,
+    cs_2,
+    solid,
+    ghost_node,
+    interface_width,
+    phase_field,
+    grad_phase_field,
+    force_field_phase
+):
+    ind = cuda.grid(1)
+    if ind < size:
+        if not solid[ind] and not ghost_node[ind]:
+            phase_field_local = phase_field[ind]
+            grad_phase_field_local_x = grad_phase_field[ind, 0]
+            grad_phase_field_local_y = grad_phase_field[ind, 1]
+            mag_grad_phi = math.sqrt(
+                grad_phase_field_local_x * grad_phase_field_local_x +
+                grad_phase_field_local_y * grad_phase_field_local_y
+            )
+            constant = cs_2 * (
+                1 - 4 * (phase_field_local - 0.5) *
+                (phase_field_local - 0.5)
+            ) / interface_width
+            force_field_phase[ind, 0] = constant *\
+                grad_phase_field_local_x / (mag_grad_phi + float_min)
+            force_field_phase[ind, 1] = constant *\
+                grad_phase_field_local_y / (mag_grad_phi + float_min)
+
+
+""" Fluid forcing """
 
 
 @cuda.jit(device=True)

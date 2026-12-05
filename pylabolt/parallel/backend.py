@@ -106,6 +106,7 @@ class Backend:
             for arg in args:
                 if isinstance(arg, cuda.cudadrv.devicearray.DeviceNDArray):
                     temp = cuda.device_array_like(arg)
+                    temp.copy_to_device(arg)
                     compile_args.append(temp)
                 elif isinstance(arg, np.ndarray):
                     raise RuntimeError(

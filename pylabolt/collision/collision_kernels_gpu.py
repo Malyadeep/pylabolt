@@ -200,6 +200,7 @@ def BGK_velocity_based_second_order_guo_linear(
             u2 = (velocity_local_x * velocity_local_x +
                   velocity_local_y * velocity_local_y)
             omega_local = 1 / (kin_visc[ind] * inv_cs_2 + 0.5)
+            # omega_local = 1 / (0.1 * inv_cs_2 + 0.5)
             for k in range(no_of_directions):
                 cu = cx[k] * velocity_local_x + cy[k] * velocity_local_y
                 pop_eq = weights[k] * (

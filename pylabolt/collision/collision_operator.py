@@ -58,6 +58,7 @@ class CollisionOperator:
         self.forcing_model = {}
         self.omega = {}
         self.collision_params = {}
+        self.collision_param_names = {}
         for physics_type in self.solver_config.physics:
             if physics_type not in self.collision_dict:
                 raise ValueError(f"{physics_type} missing in collision_dict")
@@ -146,6 +147,11 @@ class CollisionOperator:
             self.collision_params[physics_type] = tuple([
                 self.omega[physics_type],
                 relaxation_param
+            ])
+            self.collision_param_names[physics_type] = tuple([
+                "omega",
+                physics_type + "." + relaxation_param_type + "." +
+                relaxation_param_name
             ])
 
         self.log_collision_operator_data(state, verbose=verbose)
@@ -418,8 +424,18 @@ class CollisionOperator:
                     )
                 })
                 params = []
-                for param in self.collision_params[physics_type]:
-                    params.append(backend.allocate_to_device(param))
+                for param in self.collision_param_names[physics_type]:
+                    if param == "omega":
+                        params.append(backend.allocate_to_device(
+                            self.collision_params[physics_type][0]
+                        ))
+                    else:
+                        params.append(
+                            deep_getattr(
+                                state,
+                                param + "_device"
+                            )
+                        )
                 self.collision_params_device.update({
                     physics_type: tuple(params)
                 })

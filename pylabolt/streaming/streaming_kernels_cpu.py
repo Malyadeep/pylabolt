@@ -80,7 +80,7 @@ def no_scalar_based_kernel(
                 y_nb = y - cy[k]
                 ind_nb = x_nb * shape[1] + y_nb
                 if not solid[ind_nb]:
-                    pop_new[ind, k] = pop[ind, k]
+                    pop_new[ind, k] = pop[ind_nb, k]
                 else:
                     k_inv = inv_list[k]
                     temp = 2 * weights[k_inv] * inv_cs_2 * (

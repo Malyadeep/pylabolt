@@ -1,37 +1,5 @@
-import math
 import numba
 from numba import prange
-
-
-@numba.njit(parallel=True)
-def compute_force_phase_field(
-    float_min,
-    size,
-    no_of_directions,
-    solid,
-    ghost_node,
-    interface_width,
-    phase_field,
-    grad_phase_field,
-    force_field_phase
-):
-    for ind in prange(size):
-        if not solid[ind] and not ghost_node[ind]:
-            phase_field_local = phase_field[ind]
-            grad_phase_field_local_x = grad_phase_field[ind, 0]
-            grad_phase_field_local_y = grad_phase_field[ind, 1]
-            mag_grad_phi = math.sqrt(
-                grad_phase_field_local_x * grad_phase_field_local_x +
-                grad_phase_field_local_y * grad_phase_field_local_y
-            )
-            constant = (
-                1 - 4 * (phase_field_local - 0.5) *
-                (phase_field_local - 0.5)
-            ) / interface_width
-            force_field_phase[ind, 0] = constant *\
-                grad_phase_field_local_x / (mag_grad_phi + float_min)
-            force_field_phase[ind, 1] = constant *\
-                grad_phase_field_local_y / (mag_grad_phi + float_min)
 
 
 @numba.njit(parallel=True)

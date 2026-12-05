@@ -13,6 +13,7 @@ from pylabolt.core.state import State
 from pylabolt.core.solver_config import SolverConfig
 from pylabolt.collision.collision_operator import CollisionOperator
 from pylabolt.collision.force_operator import ForceOperator
+from pylabolt.phase_field.phase_field_operator import PhaseFieldOperator
 from pylabolt.compute_fields.compute_fields_operator\
     import ComputeFieldsOperator
 from pylabolt.streaming.streaming_operator import StreamingOperator
@@ -180,6 +181,14 @@ class Solver:
             comm,
             collision_operator=self.collision_operator
         )
+        self.phase_field_operator = PhaseFieldOperator(
+            simulation,
+            self.solver_config,
+            self.state,
+            self.collision_operator,
+            self.force_operator,
+            comm,
+        )
         self.compute_fields_operator = ComputeFieldsOperator(
             self.solver_config,
             self.state
@@ -222,6 +231,7 @@ class Solver:
         self.mpi_operator.set_backend(self.state, self.backend)
         self.collision_operator.set_backend(self.state, self.backend)
         self.force_operator.set_backend(self.state, self.backend)
+        self.phase_field_operator.set_backend(self.state, self.backend)
         self.compute_fields_operator.set_backend(self.state, self.backend)
         self.streaming_operator.set_backend(self.state, self.backend)
         self.boundary_operator.set_backend(self.state, self.backend)
@@ -252,9 +262,19 @@ class Solver:
             self.backend,
             self.mpi_operator
         )
-        self.force_operator.compute_force_field(
+        self.mpi_operator.halo_exchange(
+            self.state,
+            self.backend,
+            float_buffers=["phase_field"]
+        )
+        self.phase_field_operator.compute_phase_field_gradient(
             self.state,
             self.backend
+        )
+        self.phase_field_operator.compute_force_field(
+            self.state,
+            self.backend,
+            physics=["fluid", "phase"]
         )
         self.compute_fields_operator.compute_fields(
             self.state,
@@ -295,6 +315,7 @@ class Solver:
         self.mpi_operator.compile(self.state, self.backend)
         self.collision_operator.compile(self.state, self.backend)
         self.force_operator.compile(self.state, self.backend)
+        self.phase_field_operator.compile(self.state, self.backend)
         self.compute_fields_operator.compile(self.state, self.backend)
         self.streaming_operator.compile(self.state, self.backend)
         self.boundary_operator.compile(self.state, self.backend)
@@ -331,6 +352,7 @@ class Solver:
         self.obstacle_operator.verify_kernel_signatures(*args)
         self.collision_operator.verify_kernel_signatures(*args)
         self.force_operator.verify_kernel_signatures(*args)
+        self.phase_field_operator.verify_kernel_signatures(*args)
         self.streaming_operator.verify_kernel_signatures(*args)
         self.compute_fields_operator.verify_kernel_signatures(*args)
         self.boundary_operator.verify_kernel_signatures(*args)
