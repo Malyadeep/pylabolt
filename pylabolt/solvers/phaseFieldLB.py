@@ -267,6 +267,15 @@ class Solver:
             self.backend,
             float_buffers=["phase_field"]
         )
+        self.phase_field_operator.apply_wetting_condition(
+            self.state,
+            self.backend
+        )
+        self.mpi_operator.halo_exchange(
+            self.state,
+            self.backend,
+            float_buffers=["phase_field"]
+        )
         self.phase_field_operator.compute_phase_field_gradient(
             self.state,
             self.backend

@@ -77,7 +77,7 @@ class PhaseUtilsOperator:
         verbose=True
     ):
         """
-        Set backend for phase field forcing operator
+        Set backend for phase utils operator
         Args:
 
         Returns:

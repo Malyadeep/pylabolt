@@ -1,6 +1,7 @@
 from pylabolt.utils.helpers import print_log
 from pylabolt.phase_field.forcing.forcing_operator import ForcingOperator
 from pylabolt.phase_field.utils.phase_utils_operator import PhaseUtilsOperator
+from pylabolt.phase_field.wetting.wetting_operator import WettingOperator
 
 
 class PhaseFieldOperator:
@@ -41,6 +42,12 @@ class PhaseFieldOperator:
                 solver_config,
                 state
             )
+            if self.wetting_active:
+                self.wetting_operator = WettingOperator(
+                    self.phase_field_config,
+                    solver_config,
+                    state,
+                )
             print_log("Setting up phase field operator done!",
                       state.proc_domain.mpi_rank, verbose)
             print_log("-" * 80, state.proc_domain.mpi_rank, verbose)
@@ -65,7 +72,8 @@ class PhaseFieldOperator:
         self.phase_field_config = {}
         for key in [
             "viscosity_interpolation",
-            "surface_tension_model"
+            "surface_tension_model",
+            "wetting"
         ]:
             if key not in self.phase_field_dict:
                 raise ValueError(f"{key} missing in phase field dict")
@@ -95,6 +103,29 @@ class PhaseFieldOperator:
             "surface_tension_model": surface_tension_model
         })
 
+        wetting_dict = self.phase_field_dict["wetting"]
+        self.wetting_active = False
+        if not isinstance(wetting_dict, dict):
+            raise ValueError(
+                "wetting must be a dictionary in phase field dict"
+            )
+        if "model" in wetting_dict:
+            wetting_model = wetting_dict["model"]
+            if wetting_model not in ("regularized",):
+                raise ValueError(
+                    f"Unsupported wetting model:"
+                    f" {wetting_model} in phase field dict"
+                )
+            self.wetting_active = True
+            if "contact_angle" not in wetting_dict:
+                raise ValueError("contact_angle missing in phase field dict")
+            contact_angle = wetting_dict["contact_angle"]
+
+            self.phase_field_config.update({
+                "wetting_model": wetting_model,
+                "contact_angle": contact_angle,
+            })
+
         self.log_phase_field_operator_data(state, verbose=verbose)
 
     def log_phase_field_operator_data(
@@ -115,6 +146,25 @@ class PhaseFieldOperator:
                 f"{self.phase_field_config[key]}",
                 state.proc_domain.mpi_rank, verbose=verbose
             )
+
+    def apply_wetting_condition(
+        self,
+        state,
+        backend
+    ):
+        """
+        Applies wetting condition
+        Args:
+
+        Returns:
+
+        """
+        if not self.wetting_active:
+            return
+        self.wetting_operator.apply_wetting_condition(
+            state,
+            backend
+        )
 
     def compute_phase_field_gradient(
         self,
@@ -167,6 +217,8 @@ class PhaseFieldOperator:
         """
         self.phase_utils_operator.compile(state, backend)
         self.forcing_operator.compile(state, backend)
+        if self.wetting_active:
+            self.wetting_operator.compile(state, backend)
         print_log("Compiled phase field operator",
                   state.proc_domain.mpi_rank, verbose)
 
@@ -185,6 +237,8 @@ class PhaseFieldOperator:
         """
         self.phase_utils_operator.set_backend(state, backend)
         self.forcing_operator.set_backend(state, backend)
+        if self.wetting_active:
+            self.wetting_operator.set_backend(state, backend)
         print_log("Backend set for phase field operator",
                   state.proc_domain.mpi_rank, verbose)
 
@@ -204,5 +258,7 @@ class PhaseFieldOperator:
         """
         self.phase_utils_operator.verify_kernel_signatures(state, backend)
         self.forcing_operator.verify_kernel_signatures(state, backend)
+        if self.wetting_active:
+            self.wetting_operator.verify_kernel_signatures(state, backend)
         print_log("Kernel signatures verified for phase field operator",
                   state.proc_domain.mpi_rank, verbose)
