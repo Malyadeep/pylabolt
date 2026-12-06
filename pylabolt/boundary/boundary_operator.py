@@ -341,11 +341,18 @@ class BoundaryOperator:
                     force_torque_kernels_module,
                     "reduce_boundary_force"
                 )
-            common_args_dict = {
-                "lattice": ("cx", "cy"),
-                "geometry.fields": ("solid",),
-                "fluid.fields": ("pop_fluid", "pop_fluid_new")
-            }
+            if self.boundary_force_type == "single_phase":
+                common_args_dict = {
+                    "lattice": ("cx", "cy"),
+                    "geometry.fields": ("solid",),
+                    "fluid.fields": ("pop_fluid", "pop_fluid_new")
+                }
+            elif self.boundary_force_type == "multi_phase":
+                common_args_dict = {
+                    "lattice": ("cx", "cy"),
+                    "geometry.fields": ("solid",),
+                    "fluid.fields": ("density", "pop_fluid", "pop_fluid_new")
+                }
             boundary_element_args_list = (
                 "boundary_nodes", "out_list", "inv_list"
             )

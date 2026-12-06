@@ -272,6 +272,98 @@ class RefillOperator:
                     self.snapshot_fields_dict["fluid.fields.pop_fluid_new"],
                 )
 
+            elif self.obstacle_kernels_type == "multi_phase":
+                self._exchange_fields = {
+                    "before_snapshot": {
+                        "bool_fields": ["solid_boundary"],
+                        "int_fields": None,
+                        "float_fields": [
+                            "pressure", "pop_fluid_new", "phase_field"
+                        ]
+                    },
+                    "after_reconstruct": {
+                        "bool_fields": ["solid"],
+                        "int_fields": ["solid_id"],
+                        "float_fields": None
+                    },
+                    "after_refill": {
+                        "bool_fields": ["solid_boundary", "fluid_boundary"],
+                        "int_fields": ["solid_id"],
+                        "float_fields": ["velocity", "phase_field"]
+                    }
+                }
+
+                self.snapshot_fields_kernel =\
+                    kernels_module.snapshot_multi_phase
+                self.snapshot_fields_list.extend([
+                    "fluid.fields.pressure",
+                    "fluid.fields.pop_fluid_new",
+                    "phase.fields.phase_field"
+                ])
+                self.snapshot_fields_dict = {}
+                for field_name in self.snapshot_fields_list:
+                    if backend.backend_type == "cpu":
+                        self.snapshot_fields_dict.update({
+                            field_name: np.zeros_like(
+                                deep_getattr(state, field_name)
+                            )
+                        })
+                    elif backend.backend_type == "gpu":
+                        self.snapshot_fields_dict.update({
+                            field_name: cuda.device_array_like(
+                                deep_getattr(state, field_name + "_device")
+                            )
+                        })
+                self.snapshot_fields_args = (
+                    state.proc_domain.size,
+                    state.lattice.no_of_directions,
+                    getattr(state.geometry.fields,
+                            "surface_normals" + arg_suffix)
+                )
+                for field_name in self.snapshot_fields_list:
+                    self.snapshot_fields_args += tuple(
+                        [deep_getattr(state, field_name + arg_suffix)]
+                    )
+                for field_name in self.snapshot_fields_dict:
+                    self.snapshot_fields_args += tuple(
+                        [self.snapshot_fields_dict[field_name]]
+                    )
+
+                self.refill_nodes_kernel =\
+                    kernels_module.refill_nodes_multi_phase
+                self.refill_nodes_args = (
+                    getattr(state.control, "float_min" + arg_suffix),
+                    getattr(state.proc_domain, "size" + arg_suffix),
+                    getattr(state.proc_domain, "shape" + arg_suffix),
+                    getattr(state.lattice, "cx" + arg_suffix),
+                    getattr(state.lattice, "cy" + arg_suffix),
+                    getattr(state.lattice, "weights" + arg_suffix),
+                    getattr(state.lattice, "no_of_directions" + arg_suffix),
+                    getattr(state.lattice, "inv_cs_2" + arg_suffix),
+                    getattr(state.lattice, "inv_cs_4" + arg_suffix),
+                    getattr(state.geometry.fields, "ghost_node" + arg_suffix),
+                    getattr(state.geometry.fields, "solid" + arg_suffix),
+                    getattr(state.geometry.fields,
+                            "solid_boundary" + arg_suffix),
+                    getattr(state.obstacle.fields,
+                            "solid_velocity" + arg_suffix),
+                    getattr(state.fluid.transport, "density_1" + arg_suffix),
+                    getattr(state.fluid.transport, "density_2" + arg_suffix),
+                    getattr(state.fluid.fields, "velocity" + arg_suffix),
+                    getattr(state.fluid.fields, "density" + arg_suffix),
+                    getattr(state.fluid.fields, "pressure" + arg_suffix),
+                    getattr(state.fluid.fields, "pop_fluid_new" + arg_suffix),
+                    getattr(state.phase.fields, "phase_field" + arg_suffix),
+                    getattr(state.phase.fields, "pop_phase_new" + arg_suffix),
+                    self.snapshot_fields_dict["geometry.fields.solid"],
+                    self.snapshot_fields_dict[
+                        "geometry.fields.solid_boundary"
+                    ],
+                    self.snapshot_fields_dict["fluid.fields.pressure"],
+                    self.snapshot_fields_dict["fluid.fields.pop_fluid_new"],
+                    self.snapshot_fields_dict["phase.fields.phase_field"]
+                )
+
     def verify_kernel_signatures(
         self,
         state,

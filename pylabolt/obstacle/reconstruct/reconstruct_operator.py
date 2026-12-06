@@ -601,15 +601,15 @@ class ReconstructOperator:
                                 "solid_id" + arg_suffix),
                         getattr(state.geometry.fields,
                                 "ghost_node" + arg_suffix),
-                        getattr(state.geometry.fields,
+                        getattr(state.obstacle.fields,
                                 "solid_density" + arg_suffix),
-                        getattr(state.geometry.fields,
+                        getattr(state.obstacle.fields,
                                 "solid_velocity" + arg_suffix),
                         getattr(obstacle_data, "linear_velocity" + arg_suffix),
                         getattr(obstacle_data, "angular_velocity" +
                                 arg_suffix),
                         getattr(obstacle_data,
-                                "solid_density_value_" + arg_suffix),
+                                "solid_density_value" + arg_suffix),
                         getattr(obstacle_data, "center" + arg_suffix),
                         getattr(current_obstacle, "radius" + arg_suffix),
                         getattr(current_obstacle, "id" + arg_suffix)

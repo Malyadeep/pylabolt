@@ -39,6 +39,7 @@ class ForceTorqueOperator:
                 self.compute_force_torque_kernel(
                     *self.compute_force_torque_args,
                     state.obstacle.obstacle_data.ref_point[obs_no],
+                    self.partial_force_torque,
                     current_obstacle.id
                 )
         global_force_torque = mpi_operator.reduce(
@@ -143,6 +144,7 @@ class ForceTorqueOperator:
                     self.compute_force_torque_kernel(
                         *compile_args,
                         state.obstacle.obstacle_data.ref_point[itr],
+                        self.partial_force_torque,
                         current_obstacle.id
                     )
                     self.kernel_signatures.update({
@@ -215,6 +217,10 @@ class ForceTorqueOperator:
                     (state.obstacle.no_of_obstacles, 3),
                     dtype=state.control.precision
                 )
+                self.partial_force_torque = np.zeros(
+                    (state.proc_domain.size, 3),
+                    dtype=state.control.precision
+                )
         elif backend.backend_type == "gpu":
             self.compute_force_torque =\
                 self.compute_force_torque_gpu
@@ -254,6 +260,23 @@ class ForceTorqueOperator:
                         "solid", "solid_id", "fluid_boundary", "ghost_node"
                     ),
                     "fluid.fields": ("pop_fluid", "pop_fluid_new")
+                }
+            elif self.obstacle_kernels_type == "multi_phase":
+                args_dict = {
+                    "control": ("float_min",),
+                    "proc_domain": ("size", "shape", "offset"),
+                    "mesh": ("grid_global_shape",),
+                    "lattice": ("cx", "cy", "inv_list", "no_of_directions"),
+                    "boundary": ("x_periodic", "y_periodic"),
+                    "geometry.fields": (
+                        "solid", "solid_id", "fluid_boundary", "ghost_node",
+                        "surface_normals"
+                    ),
+                    "fluid.transport": ("surface_tension",),
+                    "fluid.fields": (
+                        "density", "pop_fluid", "pop_fluid_new"
+                    ),
+                    "phase.fields": ("phase_field", "grad_phase_field")
                 }
             self.compute_force_torque_args = ()
             for arg_item in args_dict:

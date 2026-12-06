@@ -128,7 +128,7 @@ CONFIG = {
             },
         }
     },
-    "obstacle_kernels_type": "single_phase",
+    "obstacle_kernels_type": "multi_phase",
     "residue_fields": {
         "fluid": ("density", "velocity"),
         "phase": ("phase_field",)

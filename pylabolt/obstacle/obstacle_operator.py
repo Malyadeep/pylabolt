@@ -71,6 +71,11 @@ class ObstacleOperator:
             backend,
             initialize=True
         )
+        mpi_operator.halo_exchange(
+            state,
+            backend,
+            bool_buffers=["solid_boundary", "fluid_boundary"]
+        )
         if backend.backend_type == "gpu":
             try:
                 conflict_count = self.reconstruct_operator.\
