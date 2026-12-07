@@ -27,6 +27,7 @@ def compute_force_torque_single_phase(
     pop,
     pop_new,
     ref_point,
+    partial_force_torque,
     current_solid_id
 ):
     """
@@ -37,11 +38,11 @@ def compute_force_torque_single_phase(
     Returns:
 
     """
-    force_sum_x = 0.
-    force_sum_y = 0.
-    torque_sum = 0.
     Nx, Ny = grid_global_shape
     for ind in prange(size):
+        partial_force_torque[ind, 0] = 0.
+        partial_force_torque[ind, 1] = 0.
+        partial_force_torque[ind, 2] = 0.
         if (not ghost_node[ind] and fluid_boundary[ind] and
                 solid_id[ind] == current_solid_id):
             x = ind // shape[1]
@@ -65,6 +66,8 @@ def compute_force_torque_single_phase(
                     ry_min = ry - Ny
             pop_local = pop[ind]
             pop_new_local = pop_new[ind]
+            hyd_force_x = 0.
+            hyd_force_y = 0.
             for k in range(no_of_directions):
                 x_nb = x + cx[k]
                 y_nb = y + cy[k]
@@ -79,12 +82,22 @@ def compute_force_torque_single_phase(
                         pop_local[k] * cy[k] -
                         pop_new_local[k_inv] * cy[k_inv]
                     )
-                    force_sum_x += value_x
-                    force_sum_y += value_y
-                    torque_sum += (
-                        rx_min * value_y -
-                        ry_min * value_x
-                    )
+                    hyd_force_x += value_x
+                    hyd_force_y += value_y
+            partial_force_torque[ind, 0] = hyd_force_x
+            partial_force_torque[ind, 1] = hyd_force_y
+            partial_force_torque[ind, 2] = (
+                rx_min * hyd_force_y - ry_min * hyd_force_x
+            )
+
+    force_sum_x = 0.
+    force_sum_y = 0.
+    torque_sum = 0.
+    for ind in prange(size):
+        force_sum_x += partial_force_torque[ind, 0]
+        force_sum_y += partial_force_torque[ind, 1]
+        torque_sum += partial_force_torque[ind, 2]
+
     return np.array([
         force_sum_x,
         force_sum_y,

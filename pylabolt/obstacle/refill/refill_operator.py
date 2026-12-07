@@ -209,7 +209,7 @@ class RefillOperator:
                     "after_refill": {
                         "bool_fields": ["solid_boundary", "fluid_boundary"],
                         "int_fields": ["solid_id"],
-                        "float_fields": ["velocity"]
+                        "float_fields": ["velocity", "solid_velocity"]
                     }
                 }
 
@@ -289,7 +289,9 @@ class RefillOperator:
                     "after_refill": {
                         "bool_fields": ["solid_boundary", "fluid_boundary"],
                         "int_fields": ["solid_id"],
-                        "float_fields": ["velocity", "phase_field"]
+                        "float_fields": [
+                            "velocity", "phase_field", "solid_velocity"
+                        ]
                     }
                 }
 
