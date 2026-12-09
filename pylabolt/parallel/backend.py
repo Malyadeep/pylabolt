@@ -31,6 +31,7 @@ class Backend:
         """
         self.backend_type = backend
         self.no_of_threads = n_threads
+        self.state = state
         print_log(f"{'Backend':<25}: {self.backend_type}",
                   state.proc_domain.mpi_rank, verbose=verbose)
         try:
@@ -120,7 +121,8 @@ class Backend:
 
     def allocate_to_device(
         self,
-        arg
+        arg,
+        soa=None
     ):
         """
         Allocate device memory for given host argument
@@ -129,10 +131,13 @@ class Backend:
         Returns:
 
         """
-        if isinstance(arg, np.ndarray):
-            return cuda.to_device(arg)
-        else:
+        if not isinstance(arg, np.ndarray):
             return arg
+        if soa is None:
+            soa = arg.ndim > 1 and arg.shape[0] == self.state.proc_domain.size
+        if soa:
+            arg = np.asfortranarray(arg)
+        return cuda.to_device(arg)
 
     def synchronize(
         self

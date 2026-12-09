@@ -46,7 +46,7 @@ class State:
                 verbose=True
             )
 
-            self.proc_domain = proc_domain.Domain(
+            self.proc_domain = proc_domain.ProcDomain(
                 simulation,
                 self.mesh,
                 comm,

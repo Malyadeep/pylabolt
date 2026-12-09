@@ -1,7 +1,7 @@
 import numpy as np
 
 
-class Domain:
+class ProcDomain:
     def __init__(
         self,
         simulation,
