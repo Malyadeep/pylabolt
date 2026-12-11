@@ -6,7 +6,7 @@ import os
 from types import SimpleNamespace
 
 from pylabolt.utils.helpers import print_log
-from pylabolt.parallel.cpu.MPI_kernels import local_to_global
+from pylabolt.parallel.MPI.MPI_kernels_cpu import local_to_global
 
 
 @numba.njit(parallel=True, nogil=True)

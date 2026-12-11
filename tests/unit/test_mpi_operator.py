@@ -14,7 +14,7 @@ from pylabolt.parallel.MPI_operator import (
     recv_copy_y_scalar,
     recv_copy_y_vector
 )
-from pylabolt.parallel.domain import Domain
+from pylabolt.parallel.proc_domain import Domain
 from factories import (
     make_mesh,
     make_control,

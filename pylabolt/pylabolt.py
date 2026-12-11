@@ -1,9 +1,19 @@
 from argparse import ArgumentParser
 import mpi4py
+from pylabolt.utils.helpers import print_log
 
 
 def main():
     mpi4py.rc(initialize=False, finalize=False)
+    from mpi4py import MPI
+    MPI.Init()
+    comm = MPI.COMM_WORLD
+    mpi_rank = comm.Get_rank()
+    from importlib.metadata import version
+    print_log(
+        f"\n{'PyLaBolt':<10}: {version('pylabolt')}",
+        mpi_rank, verbose=True
+    )
     parser = ArgumentParser(description="A Lattice Boltzmann Python solver")
     parser.add_argument(
         "-s", "--solver", choices=["fluidLB", "phaseFieldLB", "cgLB"],
@@ -38,10 +48,20 @@ def main():
     """ Run Solver to generate raw output data """
     if args.solver == "fluidLB":
         from pylabolt.solvers import fluidLB
-        fluidLB.main(args.backend, args.n_threads, debug_mode=args.debug)
+        fluidLB.main(
+            comm,
+            args.backend,
+            args.n_threads,
+            debug_mode=args.debug
+        )
     if args.solver == "phaseFieldLB":
         from pylabolt.solvers import phaseFieldLB
-        phaseFieldLB.main(args.backend, args.n_threads, debug_mode=args.debug)
+        phaseFieldLB.main(
+            comm,
+            args.backend,
+            args.n_threads,
+            debug_mode=args.debug
+        )
     # elif args.solver == "cgLB":
     #     from pylabolt.solvers.cgLB import cgLB
     #     cgLB.main(parallelization, n_threads=args.n_threads)
@@ -55,3 +75,5 @@ def main():
     if args.to_vtk is not None:
         from pylabolt.utils.npz2vtk import convert_to_vtk
         convert_to_vtk(args.to_vtk, args.time)
+
+    MPI.Finalize()

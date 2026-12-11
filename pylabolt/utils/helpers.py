@@ -33,6 +33,13 @@ def load_simulation(comm, mpi_rank):
         comm.Abort()
 
 
+def deep_getattr(obj, name):
+    get_obj = obj
+    for sub_name in name.split("."):
+        get_obj = getattr(get_obj, sub_name)
+    return get_obj
+
+
 class SimulationStatusLogger:
     def __init__(
         self,
@@ -60,4 +67,8 @@ class SimulationStatusLogger:
             else:
                 value_str = "(" + ", ".join(f"{v:.5e}" for v in value) + ")"
             log_string.append(f"{key:<5}: {value_str}")
-        print_log(" | ".join(log_string), state.domain.mpi_rank, self.verbose)
+        print_log(
+            " | ".join(log_string),
+            state.proc_domain.mpi_rank,
+            self.verbose
+        )

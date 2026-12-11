@@ -1,0 +1,388 @@
+import numpy as np
+import numba
+from numba import prange
+
+from pylabolt.parallel.MPI.MPI_kernels_cpu import local_to_global
+
+# --------------------------------------------------------------------------#
+""" Kernels for obstacle type circle """
+
+
+@numba.njit(nogil=True)
+def is_circle(
+    x_global,
+    y_global,
+    grid_global_shape,
+    x_periodic,
+    y_periodic,
+    center,
+    radius
+):
+    Nx, Ny = grid_global_shape
+    rx = x_global - center[0]
+    ry = y_global - center[1]
+    rx_min = rx
+    ry_min = ry
+    if x_periodic:
+        if np.abs(rx + Nx) < np.abs(rx_min):
+            rx_min = rx + Nx
+        if np.abs(rx - Nx) < np.abs(rx_min):
+            rx_min = rx - Nx
+    if y_periodic:
+        if np.abs(ry + Ny) < np.abs(ry_min):
+            ry_min = ry + Ny
+        if np.abs(ry - Ny) < np.abs(ry_min):
+            ry_min = ry - Ny
+    dist_sq_from_center = rx_min * rx_min + ry_min * ry_min
+    inside_solid = False
+    if dist_sq_from_center <= radius * radius:
+        inside_solid = True
+    return inside_solid, rx_min, ry_min
+
+
+@numba.njit(parallel=True, nogil=True)
+def construct_circle(
+    size,
+    shape,
+    offset,
+    grid_global_shape,
+    x_periodic,
+    y_periodic,
+    solid,
+    solid_id,
+    ghost_node,
+    density,
+    velocity,
+    linear_velocity,
+    angular_velocity,
+    solid_density,
+    center,
+    radius,
+    current_solid_id,
+    obs_no
+):
+    """
+    Sets solid node values for obstacle type circle
+    Args:
+
+    Returns:
+
+    """
+    for ind in prange(size):
+        if not ghost_node[ind]:
+            x = ind // shape[1]
+            y = ind - x * shape[1]
+            x_global, y_global = local_to_global(
+                x - 1, y - 1, offset
+            )
+            inside_solid, rx, ry = is_circle(
+                x_global,
+                y_global,
+                grid_global_shape,
+                x_periodic,
+                y_periodic,
+                center[obs_no],
+                radius
+            )
+            if inside_solid:
+                solid[ind] = True
+                solid_id[ind] = current_solid_id
+                velocity[ind, 0] = linear_velocity[obs_no, 0] -\
+                    angular_velocity[obs_no, 0] * ry
+                velocity[ind, 1] = linear_velocity[obs_no, 1] +\
+                    angular_velocity[obs_no, 0] * rx
+                density[ind] = solid_density[obs_no, 0]
+
+
+@numba.njit(parallel=True, nogil=True)
+def compute_normals_circle(
+    size,
+    shape,
+    offset,
+    grid_global_shape,
+    x_periodic,
+    y_periodic,
+    solid_boundary,
+    fluid_boundary,
+    solid_id,
+    surface_normals,
+    center,
+    current_solid_id,
+    obs_no
+):
+    """
+    Compute surface normals for obstacle type ellipse
+    Args:
+
+    Returns:
+
+    """
+    Nx, Ny = grid_global_shape
+    for ind in prange(size):
+        if (solid_id[ind] == current_solid_id and
+                (solid_boundary[ind] or fluid_boundary[ind])):
+            x = ind // shape[1]
+            y = ind - x * shape[1]
+            x_global, y_global = local_to_global(
+                x - 1, y - 1, offset
+            )
+            rx = x_global - center[obs_no, 0]
+            ry = y_global - center[obs_no, 1]
+            rx_min = rx
+            ry_min = ry
+            if x_periodic:
+                if np.abs(rx + Nx) < np.abs(rx_min):
+                    rx_min = rx + Nx
+                if np.abs(rx - Nx) < np.abs(rx_min):
+                    rx_min = rx - Nx
+            if y_periodic:
+                if np.abs(ry + Ny) < np.abs(ry_min):
+                    ry_min = ry + Ny
+                if np.abs(ry - Ny) < np.abs(ry_min):
+                    ry_min = ry - Ny
+            mag = np.sqrt(rx_min * rx_min + ry_min * ry_min)
+            surface_normals[ind, 0] = rx_min / mag
+            surface_normals[ind, 1] = ry_min / mag
+
+
+# --------------------------------------------------------------------------#
+""" Kernels for obstacle type ellipse """
+
+
+@numba.njit(nogil=True)
+def is_ellipse(
+    x_global,
+    y_global,
+    grid_global_shape,
+    x_periodic,
+    y_periodic,
+    center,
+    semi_major_axis,
+    semi_minor_axis,
+    cos_alpha,
+    sin_alpha
+):
+    Nx, Ny = grid_global_shape
+    rx = x_global - center[0]
+    ry = y_global - center[1]
+    rx_min = rx
+    ry_min = ry
+    if x_periodic:
+        if np.abs(rx + Nx) < np.abs(rx_min):
+            rx_min = rx + Nx
+        if np.abs(rx - Nx) < np.abs(rx_min):
+            rx_min = rx - Nx
+    if y_periodic:
+        if np.abs(ry + Ny) < np.abs(ry_min):
+            ry_min = ry + Ny
+        if np.abs(ry - Ny) < np.abs(ry_min):
+            ry_min = ry - Ny
+    x_proj = rx_min * cos_alpha + ry_min * sin_alpha
+    y_proj = - rx_min * sin_alpha + ry_min * cos_alpha
+    scaled_dist =\
+        (x_proj * x_proj) / (semi_major_axis * semi_major_axis) +\
+        (y_proj * y_proj) / (semi_minor_axis * semi_minor_axis)
+    inside_solid = False
+    if scaled_dist <= 1:
+        inside_solid = True
+    return inside_solid, rx_min, ry_min
+
+
+@numba.njit(parallel=True, nogil=True)
+def construct_ellipse(
+    size,
+    shape,
+    offset,
+    grid_global_shape,
+    x_periodic,
+    y_periodic,
+    solid,
+    solid_id,
+    ghost_node,
+    density,
+    velocity,
+    linear_velocity,
+    angular_velocity,
+    solid_density,
+    center,
+    semi_major_axis,
+    semi_minor_axis,
+    inclination_angle,
+    current_solid_id,
+    obs_no
+):
+    cos_alpha = np.cos(inclination_angle[obs_no, 0])
+    sin_alpha = np.sin(inclination_angle[obs_no, 0])
+    for ind in prange(size):
+        if not ghost_node[ind]:
+            x = ind // shape[1]
+            y = ind - x * shape[1]
+            x_global, y_global = local_to_global(
+                x - 1, y - 1, offset
+            )
+            inside_solid, rx, ry = is_ellipse(
+                x_global,
+                y_global,
+                grid_global_shape,
+                x_periodic,
+                y_periodic,
+                center[obs_no],
+                semi_major_axis,
+                semi_minor_axis,
+                cos_alpha,
+                sin_alpha
+            )
+            if inside_solid:
+                solid[ind] = True
+                solid_id[ind] = current_solid_id
+                velocity[ind, 0] = linear_velocity[obs_no, 0] -\
+                    angular_velocity[obs_no, 0] * ry
+                velocity[ind, 1] = linear_velocity[obs_no, 1] +\
+                    angular_velocity[obs_no, 0] * rx
+                density[ind] = solid_density[obs_no, 0]
+
+
+@numba.njit(parallel=True, nogil=True)
+def compute_normals_ellipse(
+    size,
+    shape,
+    offset,
+    grid_global_shape,
+    x_periodic,
+    y_periodic,
+    solid_boundary,
+    fluid_boundary,
+    solid_id,
+    surface_normals,
+    center,
+    semi_major_axis,
+    semi_minor_axis,
+    inclination_angle,
+    current_solid_id,
+    obs_no
+):
+    """
+    Compute surface normals for obstacle type ellipse
+    Args:
+
+    Returns:
+
+    """
+    cos_alpha = np.cos(inclination_angle[obs_no, 0])
+    sin_alpha = np.sin(inclination_angle[obs_no, 0])
+    Nx, Ny = grid_global_shape
+    for ind in prange(size):
+        if (solid_id[ind] == current_solid_id and
+                (solid_boundary[ind] or fluid_boundary[ind])):
+            x = ind // shape[1]
+            y = ind - x * shape[1]
+            x_global, y_global = local_to_global(
+                x - 1, y - 1, offset
+            )
+            rx = x_global - center[obs_no, 0]
+            ry = y_global - center[obs_no, 1]
+            rx_min = rx
+            ry_min = ry
+            if x_periodic:
+                if np.abs(rx + Nx) < np.abs(rx_min):
+                    rx_min = rx + Nx
+                if np.abs(rx - Nx) < np.abs(rx_min):
+                    rx_min = rx - Nx
+            if y_periodic:
+                if np.abs(ry + Ny) < np.abs(ry_min):
+                    ry_min = ry + Ny
+                if np.abs(ry - Ny) < np.abs(ry_min):
+                    ry_min = ry - Ny
+            x_proj = rx_min * cos_alpha + ry_min * sin_alpha
+            y_proj = - rx_min * sin_alpha + ry_min * cos_alpha
+            gx = x_proj / (semi_major_axis * semi_major_axis)
+            gy = y_proj / (semi_minor_axis * semi_minor_axis)
+            x_g = gx * cos_alpha - gy * sin_alpha
+            y_g = gx * sin_alpha + gy * cos_alpha
+            mag = np.sqrt(x_g * x_g + y_g * y_g)
+            surface_normals[ind, 0] = x_g / mag
+            surface_normals[ind, 1] = y_g / mag
+
+
+# --------------------------------------------------------------------------#
+""" Kernels to compute obstacle boundary nodes """
+
+
+@numba.njit(parallel=True, nogil=True)
+def compute_obstacle_boundary(
+    size,
+    shape,
+    cx,
+    cy,
+    no_of_directions,
+    solid,
+    solid_id,
+    solid_boundary,
+    fluid_boundary,
+    ghost_node
+):
+    """
+    Compute fluid solid boundary nodes
+    Args:
+
+    Returns:
+
+    """
+    for ind in prange(size):
+        if not ghost_node[ind]:
+            if solid[ind]:
+                x = ind // shape[1]
+                y = ind - x * shape[1]
+                for k in range(no_of_directions):
+                    x_nb = x + cx[k]
+                    y_nb = y + cy[k]
+                    ind_nb = x_nb * shape[1] + y_nb
+                    if not solid[ind_nb]:
+                        solid_boundary[ind] = True
+                        break
+            elif not solid[ind]:
+                x = ind // shape[1]
+                y = ind - x * shape[1]
+                for k in range(no_of_directions):
+                    x_nb = x + cx[k]
+                    y_nb = y + cy[k]
+                    ind_nb = (x_nb * shape[1] + y_nb)
+                    if solid[ind_nb]:
+                        fluid_boundary[ind] = True
+                        solid_id[ind] = solid_id[ind_nb]
+                        break
+
+
+@numba.njit(parallel=True, nogil=True)
+def check_fluid_boundary_overlap(
+    size,
+    shape,
+    cx,
+    cy,
+    no_of_directions,
+    solid_id,
+    fluid_boundary,
+    ghost_node
+):
+    """
+    Check and count number of overlapping fluid boundary nodes
+    Args:
+
+    Returns:
+
+    """
+    sum_fluid_boundary_overlap = 0
+    for ind in prange(size):
+        if not ghost_node[ind]:
+            if fluid_boundary[ind]:
+                x = ind // shape[1]
+                y = ind - x * shape[1]
+                for k in range(no_of_directions):
+                    x_nb = x + cx[k]
+                    y_nb = y + cy[k]
+                    ind_nb = x_nb * shape[1] + y_nb
+                    if not (solid_id[ind_nb] == solid_id[ind] or
+                            solid_id[ind_nb] == -1):
+                        sum_fluid_boundary_overlap += 1
+                        break
+    return sum_fluid_boundary_overlap

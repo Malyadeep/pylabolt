@@ -31,25 +31,26 @@ class Backend:
         """
         self.backend_type = backend
         self.no_of_threads = n_threads
+        self.state = state
         print_log(f"{'Backend':<25}: {self.backend_type}",
-                  state.domain.mpi_rank, verbose=verbose)
+                  state.proc_domain.mpi_rank, verbose=verbose)
         try:
             if self.backend_type == "cpu":
                 numba.set_num_threads(self.no_of_threads)
                 print_log(f"{'Threads-per-rank':<25}: {self.no_of_threads}",
-                          state.domain.mpi_rank, verbose=verbose)
+                          state.proc_domain.mpi_rank, verbose=verbose)
             if self.backend_type == "gpu":
                 if not HAS_GPU:
                     raise ValueError(
                         "GPU backend chosen, but NVIDIA GPU/drivers/CUDA" +
                         " not detected!"
                     )
-                if state.domain.mpi_size > 1:
+                if state.proc_domain.mpi_size > 1:
                     raise ValueError(
                         "Multi-GPU execution is not supported yet! \n" +
                         "nx: 1 and ny: 1 is required for GPU backend"
                     )
-                print_log("GPU info:", state.domain.mpi_rank, verbose=verbose)
+                print_log("GPU info:", state.proc_domain.mpi_rank, verbose=verbose)
                 cuda.detect()
                 if n_threads != 1:
                     self.threads_per_block = n_threads
@@ -59,28 +60,28 @@ class Backend:
                     self.boundary_threads_per_block = 64
                     self.reduce_threads_per_block = REDUCE_BLOCK_SIZE
                 self.blocks = int(
-                    np.ceil(state.domain.size / self.threads_per_block)
+                    np.ceil(state.proc_domain.size / self.threads_per_block)
                 )
                 boundary_size = 2 * (
-                    state.domain.shape[0] + state.domain.shape[1]
+                    state.proc_domain.shape[0] + state.proc_domain.shape[1]
                 )
                 self.boundary_blocks = int(
                     np.ceil(boundary_size / self.boundary_threads_per_block)
                 )
                 self.reduce_blocks = int(
-                    np.ceil(state.domain.size / self.reduce_threads_per_block)
+                    np.ceil(state.proc_domain.size / self.reduce_threads_per_block)
                 )
                 print_log(f"{'Threads-per-block':<25}: "
                           f"{self.threads_per_block}",
-                          state.domain.mpi_rank, verbose=verbose)
+                          state.proc_domain.mpi_rank, verbose=verbose)
                 print_log(f"{'No-of-blocks':<25}: {self.blocks}",
-                          state.domain.mpi_rank, verbose=verbose)
+                          state.proc_domain.mpi_rank, verbose=verbose)
                 self.cupy_stream = cp.cuda.Stream(non_blocking=True)
                 self.numba_stream = cuda.external_stream(self.cupy_stream.ptr)
         except Exception as e:
-            print_log("-" * 80, state.domain.mpi_rank, verbose=True)
-            print_log("FATAL ERROR!", state.domain.mpi_rank, verbose=True)
-            print_log(str(e), state.domain.mpi_rank, verbose=True)
+            print_log("-" * 80, state.proc_domain.mpi_rank, verbose=True)
+            print_log("FATAL ERROR!", state.proc_domain.mpi_rank, verbose=True)
+            print_log(str(e), state.proc_domain.mpi_rank, verbose=True)
             comm.Barrier()
             comm.Abort()
 
@@ -106,6 +107,7 @@ class Backend:
             for arg in args:
                 if isinstance(arg, cuda.cudadrv.devicearray.DeviceNDArray):
                     temp = cuda.device_array_like(arg)
+                    temp.copy_to_device(arg)
                     compile_args.append(temp)
                 elif isinstance(arg, np.ndarray):
                     raise RuntimeError(
@@ -119,7 +121,8 @@ class Backend:
 
     def allocate_to_device(
         self,
-        arg
+        arg,
+        soa=None
     ):
         """
         Allocate device memory for given host argument
@@ -128,10 +131,13 @@ class Backend:
         Returns:
 
         """
-        if isinstance(arg, np.ndarray):
-            return cuda.to_device(arg)
-        else:
+        if not isinstance(arg, np.ndarray):
             return arg
+        if soa is None:
+            soa = arg.ndim > 1 and arg.shape[0] == self.state.proc_domain.size
+        if soa:
+            arg = np.asfortranarray(arg)
+        return cuda.to_device(arg)
 
     def synchronize(
         self
