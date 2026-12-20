@@ -1,6 +1,7 @@
 import numpy as np
 import numba
 from numba import prange
+import math
 
 from pylabolt.parallel.MPI.MPI_kernels_cpu import local_to_global
 
@@ -211,9 +212,22 @@ def compute_force_torque_multi_phase(
                     counter += 1
             del_vector_x = (lx_1 - lx_0) * 0.5
             del_vector_y = (ly_1 - ly_0) * 0.5
-            phase_field_wall = phase_field[ind]
-            grad_phase_field_wall_x = grad_phase_field[ind, 0]
-            grad_phase_field_wall_y = grad_phase_field[ind, 1]
+            # phase_field_wall = phase_field[ind]
+            # grad_phase_field_wall_x = grad_phase_field[ind, 0]
+            # grad_phase_field_wall_y = grad_phase_field[ind, 1]
+            phase_field_wall = bilinear_interpolate_scalar(
+                ind,
+                shape,
+                surface_normals,
+                phase_field
+            )
+            grad_phase_field_wall_x, grad_phase_field_wall_y =\
+                bilinear_interpolate_vector(
+                    ind,
+                    shape,
+                    surface_normals,
+                    grad_phase_field
+                )
             mag_grad_phase_field = np.sqrt(
                 grad_phase_field_wall_x * grad_phase_field_wall_x +
                 grad_phase_field_wall_y * grad_phase_field_wall_y
@@ -263,6 +277,74 @@ def compute_force_torque_multi_phase(
         force_sum_y,
         torque_sum
     ])
+
+
+@numba.njit(inline="always")
+def bilinear_interpolate_scalar(
+    ind,
+    shape,
+    surface_normals,
+    field
+):
+    Ny = shape[1]
+    x = ind // Ny
+    y = ind - x * Ny
+    x_nb = x - 0.5 * surface_normals[ind, 0]
+    y_nb = y - 0.5 * surface_normals[ind, 1]
+    x_prev, y_prev = math.floor(x_nb), math.floor(y_nb)
+    x_next, y_next = x_prev + 1, y_prev + 1
+    diff_x = x_nb - x_prev
+    diff_y = y_nb - y_prev
+    field_wall = (
+        (1 - diff_x) * (1 - diff_y) *
+        field[x_prev * Ny + y_prev] +
+        diff_x * (1 - diff_y) *
+        field[x_next * Ny + y_prev] +
+        (1 - diff_x) * diff_y *
+        field[x_prev * Ny + y_next] +
+        diff_x * diff_y *
+        field[x_next * Ny + y_next]
+    )
+    return field_wall
+
+
+@numba.njit(inline="always")
+def bilinear_interpolate_vector(
+    ind,
+    shape,
+    surface_normals,
+    field
+):
+    Ny = shape[1]
+    x = ind // Ny
+    y = ind - x * Ny
+    x_nb = x - 0.5 * surface_normals[ind, 0]
+    y_nb = y - 0.5 * surface_normals[ind, 1]
+    x_prev, y_prev = math.floor(x_nb), math.floor(y_nb)
+    x_next, y_next = x_prev + 1, y_prev + 1
+    diff_x = x_nb - x_prev
+    diff_y = y_nb - y_prev
+    field_wall_x = (
+        (1 - diff_x) * (1 - diff_y) *
+        field[x_prev * Ny + y_prev, 0] +
+        diff_x * (1 - diff_y) *
+        field[x_next * Ny + y_prev, 0] +
+        (1 - diff_x) * diff_y *
+        field[x_prev * Ny + y_next, 0] +
+        diff_x * diff_y *
+        field[x_next * Ny + y_next, 0]
+    )
+    field_wall_y = (
+        (1 - diff_x) * (1 - diff_y) *
+        field[x_prev * Ny + y_prev, 1] +
+        diff_x * (1 - diff_y) *
+        field[x_next * Ny + y_prev, 1] +
+        (1 - diff_x) * diff_y *
+        field[x_prev * Ny + y_next, 1] +
+        diff_x * diff_y *
+        field[x_next * Ny + y_next, 1]
+    )
+    return field_wall_x, field_wall_y
 
 
 # --------------------------------------------------------------------------#
