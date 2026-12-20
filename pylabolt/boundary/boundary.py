@@ -34,6 +34,7 @@ class BoundaryElement:
         self.scalar_value = {}
         self.vector_value = {}
         self.boundary_type = {}
+        self.boundary_func = {}
         for config in physics_configs:
             if config["boundary_type"] == "periodic":
                 self.periodic = True
@@ -48,6 +49,9 @@ class BoundaryElement:
                 config["physics_type"]: np.array(
                     config["vector_value"], dtype=control.precision
                 )
+            })
+            self.boundary_func.update({
+                config["physics_type"]: config["boundary_func"]
             })
 
         if self.location == "bottom":
@@ -142,6 +146,7 @@ class Boundary:
             raise ValueError(
                 "boundary_dict not found in simulation.py file"
             )
+        self.simulation = simulation
         self.boundary_dict = simulation.boundary_dict
         self.compute_force = False
         self.write_boundary_data = False
@@ -351,20 +356,22 @@ class Boundary:
                    f"Unsupported boundary condition for {physics_type}:"
                    f" {boundary_type}"
                 )
-            vector_value, scalar_value = self.validate_boundary_entry(
-                supported_bcs,
-                boundary_type,
-                physics_dict,
-                physics_type,
-                user_boundary_name,
-                control
-            )
+            vector_value, scalar_value, boundary_func =\
+                self.validate_boundary_entry(
+                    supported_bcs,
+                    boundary_type,
+                    physics_dict,
+                    physics_type,
+                    user_boundary_name,
+                    control
+                )
             physics_configs.append(
                 {
                     "physics_type": physics_type,
                     "boundary_type": boundary_type,
                     "scalar_value": scalar_value,
-                    "vector_value": vector_value
+                    "vector_value": vector_value,
+                    "boundary_func": boundary_func
                 }
             )
 
@@ -430,30 +437,55 @@ class Boundary:
         control
     ):
         value = supported_bcs[boundary_type]["value"]
-        if value is None:
-            return None, None
-        value_dtype = value[0]
-        value_length = value[1]
-        if "value" not in physics_dict:
-            raise ValueError(
-                f"value missing in {physics_type} section of boundary: "
-                + user_boundary_name
-            )
-        boundary_value = physics_dict["value"]
-        if type(boundary_value) not in value_dtype:
-            raise ValueError(
-                f"value for {boundary_type} must be {value_dtype}: "
-                + user_boundary_name
-            )
-        if type(boundary_value) in (list, tuple):
-            if len(boundary_value) != value_length:
+        func = supported_bcs[boundary_type]["func"]
+        return_scalar = None
+        return_vector = None
+        return_func = None
+        if value is not None and func is None:
+            value_dtype = value[0]
+            value_length = value[1]
+            if "value" not in physics_dict:
                 raise ValueError(
-                    f"value for {boundary_type} must have length"
-                    f" {value_length}: {user_boundary_name}"
+                    f"value missing in {physics_type} section of boundary: "
+                    + user_boundary_name
                 )
-            return np.array(boundary_value, dtype=control.precision), None
-        else:
-            return None, control.precision(boundary_value)
+            boundary_value = physics_dict["value"]
+            if type(boundary_value) not in value_dtype:
+                raise ValueError(
+                    f"value for {boundary_type} must be {value_dtype}: "
+                    + user_boundary_name
+                )
+            if type(boundary_value) in (list, tuple):
+                if len(boundary_value) != value_length:
+                    raise ValueError(
+                        f"value for {boundary_type} must have length"
+                        f" {value_length}: {user_boundary_name}"
+                    )
+                return_vector = np.array(
+                    boundary_value, dtype=control.precision
+                )
+            else:
+                return_scalar = control.precision(boundary_value)
+        if value is None and func is not None:
+            if "func" not in physics_dict:
+                raise ValueError(
+                    f"func missing in {physics_type} section of boundary: "
+                    + user_boundary_name
+                )
+            boundary_func_name = physics_dict["func"]
+            func_dtype = func[0]
+            if not isinstance(boundary_func_name, func_dtype):
+                raise ValueError(
+                    f"func for {boundary_type} must be {func_dtype} "
+                    f"giving function name: {user_boundary_name}"
+                )
+            if not hasattr(self.simulation, boundary_func_name):
+                raise ImportError(
+                    f"function {boundary_func_name} not defined in"
+                    f" simulation.py: {user_boundary_name}"
+                )
+            return_func = getattr(self.simulation, boundary_func_name)
+        return return_scalar, return_vector, return_func
 
     def validate_periodic_boundary(
         self,
@@ -576,6 +608,12 @@ class Boundary:
                     str(config['vector_value']),
                     domain.mpi_rank, verbose
                 )
+            if config["boundary_func"] is not None:
+                print_log(
+                    f"{config['physics_type']} boundary function:"
+                    f" {config['boundary_func'].__name__:30}",
+                    domain.mpi_rank, verbose
+                )
 
         print_log("segments:", domain.mpi_rank, verbose)
         for segment_no in range(len(segments)):
@@ -670,26 +708,37 @@ SUPPORTED_BCS = {
     "fluid": {
         "bounce_back": {
             "value": None,
+            "func": None
         },
         "fixed_velocity": {
-            "value": ((tuple, list), 2)
+            "value": ((tuple, list), 2),
+            "func": None
+        },
+        "variable_velocity": {
+            "value": None,
+            "func": (str, "vector")
         },
         "fixed_pressure": {
-            "value": ((int, float), 1)
+            "value": ((int, float), 1),
+            "func": None
         },
         "periodic": {
             "value": None,
+            "func": None
         }
     },
     "phase": {
         "bounce_back": {
             "value": None,
+            "func": None
         },
         "fixed_value": {
-            "value": ((int, float), 1)
+            "value": ((int, float), 1),
+            "func": None
         },
         "periodic": {
             "value": None,
+            "func": None
         }
     }
 }

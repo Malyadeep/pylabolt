@@ -64,7 +64,7 @@ def copy_vector(
         field_global[ind_global, 1] = field_local[ind, 1]
 
 
-class ReconstructOperator:
+class ReconstructUtility:
     def __init__(
         self,
         metadata,
@@ -322,14 +322,14 @@ def reconstruct_data(
             "procs/ not a directory in working directory"
         )
 
-    reconstruct_operator = ReconstructOperator(
+    reconstruct_utility = ReconstructUtility(
         metadata,
         verbose=verbose
     )
 
     if option == "time":
-        reconstruct_operator.reconstruct_time(time_step)
+        reconstruct_utility.reconstruct_time(time_step)
     elif option == "all":
-        reconstruct_operator.reconstruct_multi_time(all=True)
+        reconstruct_utility.reconstruct_multi_time(all=True)
 
     print_log("-" * 80, 0, verbose)

@@ -12,7 +12,7 @@ from vtkmodules.vtkCommonCore import vtkDoubleArray, vtkIntArray
 from vtkmodules.vtkCommonDataModel import vtkRectilinearGrid
 
 
-class VTKOperator:
+class VTKUtility:
     def __init__(
         self,
         metadata,
@@ -281,12 +281,12 @@ def convert_to_vtk(
             "output/ directory not present in working directory"
         )
 
-    vtk_operator = VTKOperator(
+    vtk_utility = VTKUtility(
         metadata,
         verbose=verbose
     )
 
     if option == "time":
-        vtk_operator.convert_time(time_step)
+        vtk_utility.convert_time(time_step)
     elif option == "all":
-        vtk_operator.convert_multi_time(all=True)
+        vtk_utility.convert_multi_time(all=True)

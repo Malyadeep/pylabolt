@@ -6,7 +6,7 @@ import pylabolt.obstacle.reconstruct.kernels_cpu as kernels_cpu
 import pylabolt.obstacle.reconstruct.kernels_gpu as kernels_gpu
 
 
-class ReconstructOperator:
+class ObstacleReconstructOperator:
     def __init__(
         self,
         solver_config

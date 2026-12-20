@@ -1,6 +1,8 @@
 import numba
 from numba import prange
 
+from pylabolt.parallel.MPI.MPI_kernels_cpu import local_to_global
+
 
 @numba.njit(parallel=True, nogil=True)
 def bounce_back(
@@ -62,6 +64,54 @@ def fixed_velocity_density_based(
                 pop_new[ind, inv_dir] = pop[ind, out_dir] - temp
 
 
+def make_variable_velocity_density_based_kernel(user_func):
+    user_func_compiled = numba.njit(inline="always")(
+        user_func
+    )
+
+    @numba.njit(parallel=True, nogil=True)
+    def variable_velocity_density_based(
+        shape,
+        offset,
+        cx,
+        cy,
+        weights,
+        inv_cs_2,
+        solid,
+        density,
+        pop,
+        pop_new,
+        boundary_nodes,
+        out_list,
+        inv_list
+    ):
+        """
+        Fixed velocity boundary condition kernel
+        for density based equilibrium distributions
+        Args:
+
+        Returns:
+
+        """
+        for itr in prange(boundary_nodes.shape[0]):
+            ind = boundary_nodes[itr]
+            if not solid[ind]:
+                x = ind // shape[1]
+                y = ind - x * shape[1]
+                x_global, y_global = local_to_global(x, y, offset)
+                ux, uy = user_func_compiled(x_global - 1, y_global - 1)
+                density_local = density[ind]
+                for k in range(out_list.shape[0]):
+                    out_dir = out_list[k]
+                    inv_dir = inv_list[k]
+                    temp = 2 * weights[out_dir] * density_local * inv_cs_2 * (
+                        cx[out_dir] * ux + cy[out_dir] * uy
+                    )
+                    pop_new[ind, inv_dir] = pop[ind, out_dir] - temp
+
+    return variable_velocity_density_based
+
+
 @numba.njit(parallel=True, nogil=True)
 def fixed_velocity_no_density_based(
     cx,
@@ -95,6 +145,52 @@ def fixed_velocity_no_density_based(
                     cy[out_dir] * boundary_velocity[1]
                 )
                 pop_new[ind, inv_dir] = pop[ind, out_dir] - temp
+
+
+def make_variable_velocity_no_density_based_kernel(user_func):
+    user_func_compiled = numba.njit(inline="always")(
+        user_func
+    )
+
+    @numba.njit(parallel=True, nogil=True)
+    def variable_velocity_no_density_based(
+        shape,
+        offset,
+        cx,
+        cy,
+        weights,
+        inv_cs_2,
+        solid,
+        pop,
+        pop_new,
+        boundary_nodes,
+        out_list,
+        inv_list
+    ):
+        """
+        Variable velocity boundary condition kernel
+        for velocity based equilibrium distributions
+        Args:
+
+        Returns:
+
+        """
+        for itr in prange(boundary_nodes.shape[0]):
+            ind = boundary_nodes[itr]
+            if not solid[ind]:
+                x = ind // shape[1]
+                y = ind - x * shape[1]
+                x_global, y_global = local_to_global(x, y, offset)
+                ux, uy = user_func_compiled(x_global - 1, y_global - 1)
+                for k in range(out_list.shape[0]):
+                    out_dir = out_list[k]
+                    inv_dir = inv_list[k]
+                    temp = 2 * weights[out_dir] * inv_cs_2 * (
+                        cx[out_dir] * ux + cy[out_dir] * uy
+                    )
+                    pop_new[ind, inv_dir] = pop[ind, out_dir] - temp
+
+    return variable_velocity_no_density_based
 
 
 @numba.njit(parallel=True, nogil=True)

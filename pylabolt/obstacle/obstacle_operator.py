@@ -4,7 +4,7 @@ from pylabolt.obstacle.force_torque.force_torque_operator\
 from pylabolt.obstacle.kinematics.kinematics_operator\
     import KinematicsOperator
 from pylabolt.obstacle.reconstruct.reconstruct_operator\
-    import ReconstructOperator
+    import ObstacleReconstructOperator
 from pylabolt.obstacle.refill.refill_operator\
     import RefillOperator
 
@@ -32,7 +32,9 @@ class ObstacleOperator:
             self.solver_config,
             self.force_operator
         )
-        self.reconstruct_operator = ReconstructOperator(self.solver_config)
+        self.reconstruct_operator = ObstacleReconstructOperator(
+            self.solver_config
+        )
         self.refill_operator = RefillOperator(self.solver_config)
         print_log("Setting up obstacle operator done!",
                   state.proc_domain.mpi_rank, verbose)

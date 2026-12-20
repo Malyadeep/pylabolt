@@ -541,6 +541,59 @@ class SetupBoundaryFluid:
         )
         return kernel, args
 
+    def setup_variable_velocity(self, state, boundary_element):
+            if self.backend_type == "cpu":
+                make_kernel = getattr(
+                    fluid_kernels_cpu,
+                    "make_variable_velocity_" +
+                    self.boundary_condition_type_fluid +
+                    "_kernel"
+                )
+            elif self.backend_type == "gpu":
+                make_kernel = getattr(
+                    fluid_kernels_gpu,
+                    "make_variable_velocity_" +
+                    self.boundary_condition_type_fluid +
+                    "_kernel"
+                )
+            kernel = make_kernel(boundary_element.boundary_func["fluid"])
+            if self.boundary_condition_type_fluid == "density_based":
+                args_dict = {
+                    "state": {
+                        "proc_domain": ("shape", "offset"),
+                        "lattice": ("cx", "cy", "weights", "inv_cs_2"),
+                        "geometry.fields": ("solid",),
+                        "fluid.fields": (
+                            "density", "pop_fluid", "pop_fluid_new"
+                        )
+                    },
+                    "boundary_element": (
+                        "boundary_nodes", "out_list", "inv_list"
+                    )
+                }
+            else:
+                args_dict = {
+                    "state": {
+                        "proc_domain": ("shape", "offset"),
+                        "lattice": ("cx", "cy", "weights", "inv_cs_2"),
+                        "geometry.fields": ("solid",),
+                        "fluid.fields": (
+                           "pop_fluid", "pop_fluid_new"
+                        )
+                    },
+                    "boundary_element": (
+                        "boundary_nodes", "out_list", "inv_list"
+                    )
+                }
+            args = make_args(
+                args_dict,
+                state,
+                boundary_element,
+                self.backend_suffix,
+                physics_type="fluid"
+            )
+            return kernel, args
+
     def setup_fixed_pressure(self, state, boundary_element):
         if self.backend_type == "cpu":
             kernel = getattr(

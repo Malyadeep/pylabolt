@@ -261,6 +261,8 @@ class InputOutputOperator:
         Returns:
 
         """
+        if state.obstacle.no_of_obstacles == 0:
+            return
         if not (state.obstacle.write_obstacle_data or
                 state.boundary.write_boundary_data):
             return
@@ -325,6 +327,8 @@ class InputOutputOperator:
         Returns:
 
         """
+        if state.obstacle.no_of_obstacles == 0:
+            return
         if (state.obstacle.write_obstacle_data and
                 state.proc_domain.mpi_rank == 0 and
                 state.obstacle.write_interval is not None):
@@ -388,6 +392,8 @@ class InputOutputOperator:
         Returns:
 
         """
+        if state.obstacle.no_of_obstacles == 0:
+            return
         if (state.obstacle.write_obstacle_data and
                 state.proc_domain.mpi_rank == 0 and
                 state.obstacle.write_interval is not None):
